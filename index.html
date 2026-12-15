@@ -57,7 +57,6 @@
         <li><a href="#hero" class="active"><i class="bi bi-house navicon"></i><span>Home</span></a></li>
         <li><a href="#about"><i class="bi bi-person navicon"></i><span>About</span></a></li>
         <li><a href="#resume"><i class="bi bi-file-earmark-text navicon"></i><span>Resume</span></a></li>
-        <li><a href="#certifications"><i class="bi bi-patch-check navicon"></i><span>Certifications</span></a></li>
         <li><a href="#portfolio"><i class="bi bi-briefcase navicon"></i><span>Projects</span></a></li>
         <li><a href="#contact"><i class="bi bi-envelope navicon"></i><span>Contact</span></a></li>
       </ul>
@@ -1014,28 +1013,6 @@
         font-size: 20px !important;
     }
 }
-
-/* Certifications */
-.cert-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.cert-card { display: flex; flex-direction: column; border-radius: 24px; overflow: hidden;
-  border: 1px solid rgba(255,255,255,.08); background: #0a0a0f; box-shadow: 0 18px 40px rgba(0,0,0,.24);
-  transition: transform .25s ease, border-color .25s ease; }
-.cert-card:hover { transform: translateY(-4px); border-color: rgba(255,255,255,.18); }
-.cert-media { display: flex; align-items: center; justify-content: center; height: 170px;
-  padding: 18px; background: rgba(255,255,255,.03); }
-.cert-media img { max-height: 100%; max-width: 100%; object-fit: contain; }
-.cert-media-doc img { border-radius: 10px; }
-.cert-body { display: grid; gap: 8px; padding: 18px; flex: 1; align-content: start; }
-.cert-issuer { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.58); }
-.cert-title { margin: 0; font-size: 17px; font-weight: 700; color: #fff; }
-.cert-date { font-size: 13px; color: rgba(255,255,255,.62); }
-.cert-tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.cert-tags span { padding: 5px 10px; border-radius: 999px; font-size: 12px;
-  border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.03); color: rgba(255,255,255,.82); }
-.cert-links { display: flex; flex-wrap: wrap; gap: 14px; padding-top: 6px; }
-.cert-links a { font-size: 13px; font-weight: 600; color: var(--accent-color); }
-@media (max-width: 992px) { .cert-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 768px) { .cert-grid { grid-template-columns: 1fr; } }
 </style>
 
     </section><!-- /Skills Section -->
@@ -1091,7 +1068,7 @@
             <h3 class="resume-title">Professional Experience</h3>
             <div class="resume-item">
               <h4>Research Analyst</h4>
-              <h5>Feb 2026 - Present</h5>
+              <h5>Jan 2026 - Present</h5>
               <p><em>Institute for Applied Artificial Intelligence (IAAI), Kogod School of Business - American University</em></p>
               <p>Support applied AI education and research through curriculum benchmarking, tool evaluation, stakeholder briefings, event coordination, and institute communications.</p>
             </div><!-- Edn Resume Item -->
@@ -1127,112 +1104,6 @@
       </div>
 
     </section><!-- /Resume Section -->
-
-    <!-- Certifications Section -->
-    <section id="certifications" class="certifications section">
-
-      <div class="container section-title" data-aos="fade-up">
-        <h2>Certifications</h2>
-        <p>Credentials across AI agents, cloud, data platforms, and AI governance.</p>
-      </div><!-- End Section Title -->
-
-      <div class="container" data-aos="fade-up" data-aos-delay="100">
-        <div class="cert-grid">
-
-      <article class="cert-card">
-        <div class="cert-media cert-media-doc">
-          <img src="assets/img/cert-databricks-ai-agent-fundamentals.png" alt="AI Agent Fundamentals certificate" loading="lazy">
-        </div>
-        <div class="cert-body">
-          <span class="cert-issuer">Databricks</span>
-          <h3 class="cert-title">AI Agent Fundamentals</h3>
-          <span class="cert-date">Issued Nov 2026 · Course completion</span>
-          <div class="cert-tags"><span>Agentic AI</span><span>Agent Bricks</span><span>Unity Catalog</span><span>Context Engineering</span></div>
-          <div class="cert-links">
-            <a href="assets/img/cert-databricks-ai-agent-fundamentals.pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> Certificate</a>
-          </div>
-        </div>
-      </article>
-
-      <article class="cert-card">
-        <div class="cert-media cert-media-doc">
-          <img src="assets/img/cert-databricks-fundamentals.png" alt="Databricks Fundamentals certificate" loading="lazy">
-        </div>
-        <div class="cert-body">
-          <span class="cert-issuer">Databricks</span>
-          <h3 class="cert-title">Databricks Fundamentals</h3>
-          <span class="cert-date">Issued Nov 2026</span>
-          <div class="cert-tags"><span>Lakehouse</span><span>Unity Catalog</span><span>Databricks Genie</span></div>
-          <div class="cert-links">
-            <a href="assets/img/cert-databricks-fundamentals.pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> Certificate</a>
-          </div>
-        </div>
-      </article>
-
-      <article class="cert-card">
-        <div class="cert-media">
-          <img src="assets/img/cert-aws-cloud-practitioner-essentials-badge.png" alt="AWS Cloud Practitioner Essentials certificate" loading="lazy">
-        </div>
-        <div class="cert-body">
-          <span class="cert-issuer">Amazon Web Services</span>
-          <h3 class="cert-title">AWS Cloud Practitioner Essentials</h3>
-          <span class="cert-date">Issued Nov 2026 · Course completion</span>
-          <div class="cert-tags"><span>EC2</span><span>Lambda</span><span>S3</span><span>DynamoDB</span><span>VPC</span></div>
-          <div class="cert-links">
-            <a href="assets/img/cert-aws-cloud-practitioner-essentials.pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> Certificate</a>
-          </div>
-        </div>
-      </article>
-
-      <article class="cert-card">
-        <div class="cert-media cert-media-doc">
-          <img src="assets/img/cert-columbia-ai-cybersecurity-governance.png" alt="AI Cybersecurity and Governance certificate" loading="lazy">
-        </div>
-        <div class="cert-body">
-          <span class="cert-issuer">Columbia Engineering</span>
-          <h3 class="cert-title">AI Cybersecurity and Governance</h3>
-          <span class="cert-date">Issued Oct 2026</span>
-          <div class="cert-tags"><span>AI Governance</span><span>AI Risk Assessment</span><span>Prompt Injection</span><span>Agentic AI Security</span></div>
-          <div class="cert-links">
-            <a href="assets/img/cert-columbia-ai-cybersecurity-governance.pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> Certificate</a>
-          </div>
-        </div>
-      </article>
-
-      <article class="cert-card">
-        <div class="cert-media cert-media-doc">
-          <img src="assets/img/cert-anthropic-mcp-intro.png" alt="Introduction to Model Context Protocol certificate" loading="lazy">
-        </div>
-        <div class="cert-body">
-          <span class="cert-issuer">Anthropic</span>
-          <h3 class="cert-title">Introduction to Model Context Protocol</h3>
-          <span class="cert-date">Issued Nov 2025</span>
-          <div class="cert-tags"><span>MCP</span><span>Claude</span><span>Agentic AI</span></div>
-          <div class="cert-links">
-            <a href="assets/img/cert-anthropic-mcp-intro.pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> Certificate</a>
-          </div>
-        </div>
-      </article>
-
-      <article class="cert-card">
-        <div class="cert-media cert-media-doc">
-          <img src="assets/img/cert-anthropic-ai-fluency.png" alt="AI Fluency Framework & Foundations certificate" loading="lazy">
-        </div>
-        <div class="cert-body">
-          <span class="cert-issuer">Anthropic</span>
-          <h3 class="cert-title">AI Fluency Framework &amp; Foundations</h3>
-          <span class="cert-date">Issued Nov 2025</span>
-          <div class="cert-tags"><span>Generative AI</span><span>Prompt Engineering</span></div>
-          <div class="cert-links">
-            <a href="assets/img/cert-anthropic-ai-fluency.pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> Certificate</a>
-          </div>
-        </div>
-      </article>
-
-        </div>
-      </div>
-
-    </section><!-- /Certifications Section -->
 
     <!-- Portfolio Section -->
     <section id="portfolio" class="portfolio section">
