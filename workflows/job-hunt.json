@@ -1,0 +1,1707 @@
+{
+  "name": "Job Hunt Automation",
+  "nodes": [
+    {
+      "id": "node-1",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        5552,
+        3136
+      ],
+      "parameters": {
+        "content": "# 🎯 Job Hunt Automation - RSS\n\n**Flow:**\n1. Jobs: **Verified RSS feeds + public Greenhouse watchlist endpoints**\n2. Master: **main.tex** from Google Drive (ID in config)\n3. **Groq** tailors a high-match ATS-friendly LaTeX resume per JD\n4. **LaTeX.Online** → PDF (no server pdflatex)\n5. Upload PDF to Drive + Sheets + Gmail digest\n\n**Verified sources in this workflow:** RemoteOK RSS, corrected Jobicy RSS, and validated public Greenhouse watchlist endpoints.\n\n**Deliberately excluded:** Indeed RSS, Dice RSS, and the brainstormed Greenhouse/Lever RSS URLs because they were bot-blocked, dead, or invalid during source audit.",
+        "height": 480,
+        "width": 420,
+        "color": "#133FA4"
+      }
+    },
+    {
+      "id": "node-2",
+      "name": "Setup Instructions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        6016,
+        3264
+      ],
+      "parameters": {
+        "content": "## Setup (RSS + watchlist + main.tex + PDF compile)\n\n1. Tune `desiredRoles`, `keywords`, `excludeKeywords`, `jobCount`, and `freshnessHours` in `📋 Job Hunt Config`.\n2. Keep the workflow **inactive** while testing and run it manually first.\n3. This workflow keeps the proven Groq -> LaTeX.Online -> Drive -> Sheets -> Gmail pipeline from the working JSearch branch.\n4. RSS and watchlist sources are already pre-validated in the node config.\n5. If the workflow returns **Needs AI Fix**, the downstream tailoring guardrails caught a weak or sparse resume.",
+        "height": 360,
+        "width": 400,
+        "color": 4
+      }
+    },
+    {
+      "id": "node-3",
+      "name": "Sheets Schema",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        7744,
+        3216
+      ],
+      "parameters": {
+        "content": "## 📊 Google Sheets Schema\n\nCreate tab named: `Job_Log`\n\nHeaders (Row 1):\nTimestamp | Run ID | Job Index | Job Title | Company | Location | Job URL | Source | Posted Date | Salary | ATS Score | Keywords Matched | Keywords Missing | Optimization Notes | Drive PDF URL | Status | Notes\n\nDefault Status = `Ready to Apply`\nManually update to: Applied / Screened / Interview / Rejected",
+        "height": 304,
+        "width": 400,
+        "color": "#0A8C08"
+      }
+    },
+    {
+      "id": "node-4",
+      "name": "⏰ Daily Job Hunter",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        5520,
+        3664
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node-5",
+      "name": "📋 Job Hunt Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        5728,
+        3664
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "jc-title",
+              "name": "jobTitle",
+              "value": "Business Analyst",
+              "type": "string"
+            },
+            {
+              "id": "jc-roles",
+              "name": "desiredRoles",
+              "value": "Business Analyst, Data Analyst, ERP Analyst, Business Systems Analyst, Business Process Analyst, Operations Analyst, Strategy Analyst",
+              "type": "string"
+            },
+            {
+              "id": "jc-location",
+              "name": "location",
+              "value": "Washington DC",
+              "type": "string"
+            },
+            {
+              "id": "jc-exp",
+              "name": "experienceLevel",
+              "value": "mid",
+              "type": "string"
+            },
+            {
+              "id": "jc-kw",
+              "name": "keywords",
+              "value": "SQL, Tableau, Power BI, Python, ETL, ERP, Workday, requirements gathering, stakeholder management, KPI, dashboard",
+              "type": "string"
+            },
+            {
+              "id": "jc-excl",
+              "name": "excludeKeywords",
+              "value": "security clearance required, TS/SCI, intern, director, VP, C2C only, unpaid, polygraph, public trust, top secret, secret clearance",
+              "type": "string"
+            },
+            {
+              "id": "jc-remote",
+              "name": "preferRemote",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "jc-count",
+              "name": "jobCount",
+              "value": 3,
+              "type": "number"
+            },
+            {
+              "id": "jc-fresh",
+              "name": "freshnessHours",
+              "value": 720,
+              "type": "number"
+            },
+            {
+              "id": "jc-groq-model",
+              "name": "groqModel",
+              "value": "llama-3.3-70b-versatile",
+              "type": "string"
+            },
+            {
+              "id": "jc-resume-id",
+              "name": "masterResumeFileId",
+              "value": "YOUR_RESUME_FILE_ID",
+              "type": "string"
+            },
+            {
+              "id": "jc-sheet-id",
+              "name": "googleSheetId",
+              "value": "YOUR_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "jc-drive-folder",
+              "name": "driveFolderId",
+              "value": "YOUR_DRIVE_FOLDER_ID",
+              "type": "string"
+            },
+            {
+              "id": "jc-email",
+              "name": "notificationEmail",
+              "value": "REPLACE_WITH_YOUR_EMAIL@example.com",
+              "type": "string"
+            },
+            {
+              "id": "jc-runid",
+              "name": "runId",
+              "value": "={{ $execution.id }}",
+              "type": "string"
+            },
+            {
+              "id": "jc-min-years",
+              "name": "minYearsExperience",
+              "type": "number",
+              "value": 0
+            },
+            {
+              "id": "jc-max-years",
+              "name": "maxYearsExperience",
+              "type": "number",
+              "value": 5
+            },
+            {
+              "id": "jc-strict-role",
+              "name": "strictRoleMatch",
+              "type": "boolean",
+              "value": false
+            },
+            {
+              "id": "jc-clearance",
+              "name": "excludeClearanceRoles",
+              "type": "boolean",
+              "value": true
+            },
+            {
+              "id": "rss-remoteok-url",
+              "name": "remoteOkFeedUrl",
+              "type": "string",
+              "value": "https://remoteok.com/remote-analyst-jobs.rss"
+            },
+            {
+              "id": "rss-jobicy-url",
+              "name": "jobicyFeedUrl",
+              "type": "string",
+              "value": "https://jobicy.com/feed/job_feed?job_categories=data-science&job_types=full-time&search_region=usa&search_keywords=analyst"
+            },
+            {
+              "id": "rss-fivetran-url",
+              "name": "fivetranWatchlistUrl",
+              "type": "string",
+              "value": "https://boards-api.greenhouse.io/v1/boards/fivetran/jobs?content=true"
+            },
+            {
+              "id": "rss-airtable-url",
+              "name": "airtableWatchlistUrl",
+              "type": "string",
+              "value": "https://boards-api.greenhouse.io/v1/boards/airtable/jobs?content=true"
+            },
+            {
+              "id": "rss-vercel-url",
+              "name": "vercelWatchlistUrl",
+              "type": "string",
+              "value": "https://boards-api.greenhouse.io/v1/boards/vercel/jobs?content=true"
+            },
+            {
+              "id": "rss-sigma-url",
+              "name": "sigmaWatchlistUrl",
+              "type": "string",
+              "value": "https://boards-api.greenhouse.io/v1/boards/sigmacomputing/jobs?content=true"
+            },
+            {
+              "id": "rss-lattice-url",
+              "name": "latticeWatchlistUrl",
+              "type": "string",
+              "value": "https://boards-api.greenhouse.io/v1/boards/lattice/jobs?content=true"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-6",
+      "name": "🔀 Normalize & Merge Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7920,
+        3888
+      ],
+      "parameters": {
+        "jsCode": "// --- NORMALIZE RSS + WATCHLIST SOURCES INTO UNIFIED SCHEMA ---\nconst config = $('📋 Job Hunt Config').first().json;\nconst staticData = $getWorkflowStaticData('global');\nconst runKey = String(config.runId || $execution.id || Date.now());\nconst expectedSources = [\n  'RemoteOK RSS',\n  'Jobicy RSS',\n  'Watchlist — Fivetran',\n  'Watchlist — Airtable',\n  'Watchlist — Vercel',\n  'Watchlist — Sigma',\n  'Watchlist — Lattice',\n];\n\nif (!staticData.rssCollector || staticData.rssCollector.runKey !== runKey) {\n  staticData.rssCollector = {\n    runKey,\n    sources: {},\n  };\n}\n\nconst collector = staticData.rssCollector;\nconst incomingItems = $input.all().map((item) => item.json || {});\nconst sourceLabel = String(incomingItems[0]?._source?.sourceLabel || '').trim();\n\nif (!sourceLabel) {\n  return [];\n}\n\ncollector.sources[sourceLabel] = incomingItems;\n\nconst receivedCount = expectedSources.filter((label) => Object.prototype.hasOwnProperty.call(collector.sources, label)).length;\nif (receivedCount < expectedSources.length) {\n  return [];\n}\n\nconst payloads = expectedSources.flatMap((label) => collector.sources[label] || []);\ndelete staticData.rssCollector;\n\nfunction stripHtml(str) {\n  return String(str || '')\n    .replace(/<[^>]+>/g, ' ')\n    .replace(/&nbsp;/g, ' ')\n    .replace(/&amp;/g, '&')\n    .replace(/&quot;/g, '\"')\n    .replace(/&#39;/g, \"'\")\n    .replace(/\\s{2,}/g, ' ')\n    .trim();\n}\n\nfunction decodeTitleAndCompany(rawTitle, fallbackCompany) {\n  const cleanTitle = stripHtml(rawTitle);\n  const cleanCompany = stripHtml(fallbackCompany);\n\n  const atMatch = cleanTitle.match(/^(.*?)\\s+at\\s+(.+)$/i);\n  if (atMatch) {\n    return {\n      title: atMatch[1].trim(),\n      company: cleanCompany || atMatch[2].trim(),\n    };\n  }\n\n  return {\n    title: cleanTitle,\n    company: cleanCompany,\n  };\n}\n\nfunction parseGreenhouseSalary(job) {\n  const ranges = Array.isArray(job.pay_input_ranges) ? job.pay_input_ranges : [];\n  if (!ranges.length) return 'Not disclosed';\n\n  const first = ranges[0] || {};\n  const min = Number(first.min_cents || 0) / 100;\n  const max = Number(first.max_cents || 0) / 100;\n  const currency = String(first.currency_type || 'USD').toUpperCase();\n  const symbol = currency === 'USD' ? '$' : (currency + ' ');\n\n  if (min > 0 && max > 0) {\n    return symbol + Math.round(min).toLocaleString() + ' - ' + symbol + Math.round(max).toLocaleString();\n  }\n  if (min > 0) return symbol + Math.round(min).toLocaleString();\n  if (max > 0) return symbol + Math.round(max).toLocaleString();\n  return 'Not disclosed';\n}\n\nconst jobs = [];\nconst fetchErrors = [];\n\nfor (const payload of payloads) {\n  const sourceMeta = payload._source || {};\n\n  if (payload._error) {\n    fetchErrors.push((sourceMeta.sourceLabel || 'Source') + ': ' + String(payload._error));\n    continue;\n  }\n\n  if (payload._empty) {\n    continue;\n  }\n\n  const rawJob = payload.rawJob || {};\n\n  if (sourceMeta.sourceType === 'rss') {\n    const titleCompany = decodeTitleAndCompany(rawJob.title, rawJob.company || rawJob.creator || '');\n    const description = stripHtml(rawJob.content || rawJob.contentSnippet || rawJob.summary || rawJob.description || '');\n    const location =\n      stripHtml(rawJob.location || '') ||\n      (/\\bremote\\b/i.test([rawJob.title, description, sourceMeta.defaultLocation].join(' ')) ? (sourceMeta.defaultLocation || 'Remote') : 'Not Specified');\n\n    jobs.push({\n      id: rawJob.guid || rawJob.link || ('rss_' + String(jobs.length + 1)),\n      title: titleCompany.title,\n      company: titleCompany.company || 'Unknown Company',\n      location,\n      description,\n      url: rawJob.link || rawJob.guid || '',\n      applyUrl: rawJob.link || rawJob.guid || '',\n      postedDate: rawJob.isoDate || rawJob.pubDate || rawJob.date || '',\n      salary: 'Not disclosed',\n      source: sourceMeta.sourceLabel || 'RSS',\n      tier: Number(sourceMeta.tier || 1),\n      publisher: rawJob.creator || '',\n      employmentType: '',\n    });\n    continue;\n  }\n\n  if (sourceMeta.sourceType === 'greenhouse') {\n    jobs.push({\n      id: rawJob.id ? ('gh_' + String(rawJob.id)) : ('gh_' + String(jobs.length + 1)),\n      title: stripHtml(rawJob.title || ''),\n      company: sourceMeta.companyLabel || 'Unknown Company',\n      location: stripHtml(rawJob.location?.name || rawJob.location || 'Not Specified'),\n      description: stripHtml(rawJob.content || ''),\n      url: rawJob.absolute_url || '',\n      applyUrl: rawJob.absolute_url || '',\n      postedDate: rawJob.updated_at || rawJob.created_at || '',\n      salary: parseGreenhouseSalary(rawJob),\n      source: sourceMeta.sourceLabel || 'Watchlist',\n      tier: Number(sourceMeta.tier || 3),\n      publisher: 'Greenhouse',\n      employmentType: '',\n    });\n  }\n}\n\nif (!jobs.length) {\n  return [{\n    json: {\n      empty: true,\n      totalFound: 0,\n      fetchErrors,\n    },\n  }];\n}\n\nreturn jobs.map((job) => ({\n  json: {\n    ...job,\n    fetchErrors,\n  },\n}));"
+      }
+    },
+    {
+      "id": "node-7",
+      "name": "🎯 Filter, Score & Select Top 20",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6704,
+        3664
+      ],
+      "parameters": {
+        "jsCode": "// --- FILTER, SCORE & SELECT TOP JOBS ---\nconst config = $('📋 Job Hunt Config').first().json;\nconst jobs = $input.all().map((item) => item.json);\n\nif (jobs.length === 1 && jobs[0].empty) {\n  return [{ json: { empty: true, totalFound: 0, topJobs: [], fetchErrors: jobs[0].fetchErrors || [] } }];\n}\n\nfunction normalize(text) {\n  return String(text || '')\n    .toLowerCase()\n    .replace(/&/g, ' and ')\n    .replace(/[^a-z0-9+]+/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nfunction hasTerm(text, term) {\n  // whole words only, so \"intern\" does not match \"internal\"\n  const safe = normalize(term).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n  return Boolean(safe) && new RegExp('(^|[^a-z0-9])' + safe + 's?(?![a-z0-9])').test(text);\n}\n\nfunction uniqueStrings(values) {\n  let list = [];\n  if (Array.isArray(values)) {\n    list = values;\n  } else if (typeof values === 'string') {\n    const trimmed = values.trim();\n    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {\n      try {\n        const parsed = JSON.parse(trimmed);\n        if (Array.isArray(parsed)) list = parsed;\n      } catch {}\n    }\n    if (!list.length) {\n      list = trimmed.split(',');\n    }\n  }\n\n  return [...new Set(list.map((value) => String(value || '').trim()).filter(Boolean))];\n}\n\nfunction extractExperienceRange(text) {\n  const normalized = normalize(text);\n  const ranges = [];\n  // normalize() has already turned \"2-4\" into \"2 4\"\n  const rangePattern = /\\b(\\d{1,2})\\+?\\s+(?:to\\s+)?(\\d{1,2})\\+?\\s+years?\\b/g;\n\n  for (const match of normalized.matchAll(rangePattern)) {\n    const min = Number(match[1]);\n    const max = Number(match[2]);\n    if (Number.isFinite(min) && Number.isFinite(max)) {\n      ranges.push({ min: Math.min(min, max), max: Math.max(min, max) });\n    }\n  }\n\n  for (const match of normalized.replace(rangePattern, ' ').matchAll(/\\b(\\d{1,2})\\+?\\s+years?\\b/g)) {\n    const min = Number(match[1]);\n    if (Number.isFinite(min)) {\n      ranges.push({ min, max: 99 });\n    }\n  }\n\n  if (!ranges.length) return null;\n  return {\n    min: Math.max(...ranges.map((range) => range.min)),\n    max: Math.max(...ranges.map((range) => range.max)),\n  };\n}\n\nconst keywords = uniqueStrings(config.keywords).map(normalize).filter(Boolean);\nconst excludeKeywords = uniqueStrings(config.excludeKeywords).map(normalize).filter(Boolean);\nconst desiredRoles = uniqueStrings(config.desiredRoles && config.desiredRoles.length ? config.desiredRoles : [config.jobTitle]);\nconst desiredRoleFamilies = desiredRoles.map((role) => {\n  const phrase = normalize(role);\n  const words = phrase.split(' ').filter((word) => !['analyst', 'associate', 'specialist'].includes(word));\n  return {\n    phrase,\n    requiresAnalyst: phrase.includes('analyst'),\n    words,\n  };\n});\n\nconst targetLocation = normalize(config.location || '');\nconst minYears = Math.max(0, Number(config.minYearsExperience || 0));\nconst maxYears = Math.max(minYears, Number(config.maxYearsExperience || 99));\nconst strictRoleMatch = config.strictRoleMatch === true;\nconst excludeClearanceRoles = config.excludeClearanceRoles !== false;\nconst experienceLevel = normalize(config.experienceLevel || 'mid');\nconst freshnessMs = Math.max(1, Number(config.freshnessHours || 24)) * 60 * 60 * 1000;\nconst now = Date.now();\n\nconst seniorTitlePattern = /\\b(senior|sr|lead|principal|staff|manager|director|head|chief|vp|vice president)\\b/;\nconst hardRoleExclusions = /\\b(architect|developer|engineer|program manager|project manager|trainer|administrator|consultant)\\b/;\nconst clearancePatterns = [\n  /\\bsecurity clearance\\b/,\n  /\\bclearance required\\b/,\n  /\\bpublic trust\\b/,\n  /\\btop secret\\b/,\n  /\\bsecret clearance\\b/,\n  /\\bactive secret\\b/,\n  /\\bts\\/sci\\b/,\n  /\\bsci clearance\\b/,\n  /\\bpolygraph\\b/,\n  /\\bclearable\\b/,\n];\n\nfunction getRoleMatchType(titleNormalized) {\n  let familyMatch = false;\n\n  for (const family of desiredRoleFamilies) {\n    if (family.phrase && titleNormalized.includes(family.phrase)) {\n      return 'exact';\n    }\n\n    const hasAllWords = family.words.length ? family.words.every((word) => titleNormalized.includes(word)) : false;\n    const hasAnalyst = !family.requiresAnalyst || titleNormalized.includes('analyst');\n    if (hasAllWords && hasAnalyst) {\n      familyMatch = true;\n    }\n  }\n\n  return familyMatch ? 'family' : 'none';\n}\n\nconst seenUrls = new Set();\nconst seenFingerprints = new Set();\nconst scored = [];\nconst carriedFetchErrors = uniqueStrings(jobs.flatMap((job) => job.fetchErrors || []));\n\nfor (const originalJob of jobs) {\n  const job = { ...originalJob };\n  if (!job.title || !job.url) continue;\n\n  const normalizedUrl = normalize(job.url);\n  const fingerprint = normalize([job.company, job.title].filter(Boolean).join(' | '));\n  if (seenUrls.has(normalizedUrl) || seenFingerprints.has(fingerprint)) continue;\n  seenUrls.add(normalizedUrl);\n  seenFingerprints.add(fingerprint);\n\n  const titleNormalized = normalize(job.title);\n  const descNormalized = normalize(job.description || '');\n  const locationNormalized = normalize(job.location || '');\n  const combinedNormalized = [titleNormalized, descNormalized, locationNormalized].join(' ');\n\n  const roleMatchType = getRoleMatchType(titleNormalized);\n  if (strictRoleMatch && roleMatchType !== 'exact') continue;\n  if (!strictRoleMatch && roleMatchType === 'none') continue;\n\n  if (experienceLevel === 'mid' && seniorTitlePattern.test(titleNormalized)) continue;\n  if (hardRoleExclusions.test(titleNormalized) && roleMatchType === 'none') continue;\n\n  const excludedByKeyword = excludeKeywords.some((keyword) => hasTerm(combinedNormalized, keyword));\n  if (excludedByKeyword) continue;\n\n  if (excludeClearanceRoles && clearancePatterns.some((pattern) => pattern.test(combinedNormalized))) continue;\n\n  if (job.postedDate) {\n    const age = now - new Date(job.postedDate).getTime();\n    if (Number.isFinite(age) && age > freshnessMs) continue;\n  }\n\n  const experienceRange = extractExperienceRange([job.title, job.description].filter(Boolean).join(' '));\n  if (experienceRange) {\n    const overlapsRange = experienceRange.max >= minYears && experienceRange.min <= maxYears;\n    if (!overlapsRange) continue;\n  }\n\n  const matchedKeywords = keywords.filter((keyword) => hasTerm(combinedNormalized, keyword));\n  const keywordTitleHits = keywords.filter((keyword) => hasTerm(titleNormalized, keyword)).length;\n  const keywordDescHits = Math.max(0, matchedKeywords.length - keywordTitleHits);\n\n  let score = 0;\n  if (roleMatchType === 'exact') score += 12;\n  else if (roleMatchType === 'family') score += 8;\n\n  score += Math.min(10, keywordTitleHits * 2);\n  score += Math.min(12, keywordDescHits * 2);\n\n  if (targetLocation && locationNormalized.includes(targetLocation.replace(/\\s+/g, ' '))) {\n    score += 5;\n  } else if (/\\b(washington|dc|arlington|alexandria|bethesda|silver spring)\\b/.test(locationNormalized)) {\n    score += 4;\n  }\n\n  if (config.preferRemote && /\\bremote\\b/.test(locationNormalized + ' ' + descNormalized)) {\n    score += 5;\n  }\n\n  if (Number(job.tier || 0) >= 3) {\n    score += 3;\n  }\n\n  if (job.postedDate) {\n    const hoursOld = (now - new Date(job.postedDate).getTime()) / (1000 * 60 * 60);\n    if (Number.isFinite(hoursOld)) {\n      if (hoursOld <= 6) score += 3;\n      else if (hoursOld <= 12) score += 2;\n      else if (hoursOld <= 24) score += 1;\n    }\n  }\n\n  if (experienceRange) {\n    if (experienceRange.min >= minYears && experienceRange.max <= maxYears + 1) score += 4;\n    else score += 1;\n  }\n\n  job.relevanceScore = score;\n  job.kwInTitle = keywordTitleHits;\n  job.kwInDesc = keywordDescHits;\n  job.roleMatchType = roleMatchType;\n  job.requiredExperience = experienceRange ? (experienceRange.max >= 99 ? String(experienceRange.min) + '+ years' : String(experienceRange.min) + '-' + String(experienceRange.max) + ' years') : '';\n  job.filterSummary = [\n    roleMatchType === 'exact' ? 'Exact role match' : '',\n    roleMatchType === 'family' ? 'Analyst family match' : '',\n    matchedKeywords.length ? String(matchedKeywords.length) + ' keyword hits' : '',\n    Number(job.tier || 0) >= 3 ? 'Watchlist source' : '',\n    job.requiredExperience || '',\n  ].filter(Boolean).join(' | ');\n\n  scored.push(job);\n}\n\nconst sorted = scored.sort((a, b) => {\n  const scoreDiff = (b.relevanceScore || 0) - (a.relevanceScore || 0);\n  if (scoreDiff !== 0) return scoreDiff;\n  return new Date(b.postedDate || 0).getTime() - new Date(a.postedDate || 0).getTime();\n});\n\nconst topJobs = sorted.slice(0, Number(config.jobCount || 20));\n\nif (!topJobs.length) {\n  return [{\n    json: {\n      empty: true,\n      totalFound: scored.length,\n      topJobs: [],\n      fetchErrors: carriedFetchErrors,\n    },\n  }];\n}\n\nreturn topJobs.map((job, index) => ({\n  json: {\n    ...job,\n    fetchErrors: carriedFetchErrors,\n    jobIndex: index + 1,\n    jobId: String(config.runId) + '_' + String(index),\n    runId: config.runId,\n    totalJobs: topJobs.length,\n  },\n}));"
+      }
+    },
+    {
+      "id": "node-8",
+      "name": "✅ Any Jobs Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6944,
+        3664
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-empty",
+              "leftValue": "={{ $json.empty }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-9",
+      "name": "📧 No Jobs Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        7392,
+        4432
+      ],
+      "parameters": {
+        "sendTo": "={{ $('📋 Job Hunt Config').first().json.notificationEmail }}",
+        "subject": "=⚠️ RSS Job Hunt: No Jobs Found — {{ new Date().toLocaleDateString('en-US') }}",
+        "message": "=Hi,\n\nYour RSS + watchlist job hunt workflow ran today but found no jobs matching your criteria after fetching and filtering.\n\nSearch: {{ $('📋 Job Hunt Config').first().json.jobTitle }} | {{ $('📋 Job Hunt Config').first().json.location }}\nFreshness filter: {{ $('📋 Job Hunt Config').first().json.freshnessHours }}h\n\nSources checked:\n• RemoteOK RSS\n• Jobicy RSS (corrected feed)\n• Fivetran / Airtable / Vercel / Sigma / Lattice public Greenhouse boards\n\n{{ ($json.fetchErrors || []).length ? 'Source errors:\\n' + ($json.fetchErrors || []).map(err => '• ' + err).join('\\n') + '\\n\\n' : '' }}Possible causes:\n• No verified feed/source returned fresh analyst postings today\n• All listings were excluded by title match, excludeKeywords, experience filters, or date filters\n• Your current RSS watchlist produced jobs outside the active filter window\n\nTip: Broaden desiredRoles, loosen strictRoleMatch, or increase freshnessHours carefully.\n\n— Job Hunt Automation (RSS)",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "continueOnFail": true,
+      "executeOnce": true
+    },
+    {
+      "id": "node-10",
+      "name": "📄 Read Master Resume (.tex)",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        6864,
+        3200
+      ],
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('📋 Job Hunt Config').first().json.masterResumeFileId }}"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-11",
+      "name": "📝 Extract Resume Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7296,
+        3200
+      ],
+      "parameters": {
+        "jsCode": "// Convert .tex binary to string for use in AI prompt\nconst binaryKey = Object.keys($binary || {})[0] || 'data';\nlet masterLatex = '';\n\ntry {\n  const buffer = await this.helpers.getBinaryDataBuffer(0, binaryKey);\n  masterLatex = buffer.toString('utf-8');\n} catch(e) {\n  masterLatex = '% Master resume not loaded — check Google Drive file ID in config';\n}\n\nreturn [{ json: { masterLatex } }];"
+      }
+    },
+    {
+      "id": "node-12",
+      "name": "➿ Loop Over Jobs",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        7184,
+        3664
+      ],
+      "parameters": {
+        "options": {}
+      }
+    },
+    {
+      "id": "node-13",
+      "name": "🤖 Build Tailoring Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7424,
+        3664
+      ],
+      "parameters": {
+        "jsCode": "// --- BUILD AI TAILORING PROMPT (JSearch / article class) ---\nconst job = $input.first().json;\nconst config = $('📋 Job Hunt Config').first().json;\nconst masterLatex = $('📝 Extract Resume Text').first().json.masterLatex || '';\n\nfunction normalize(text) {\n  return String(text || '')\n    .toLowerCase()\n    .replace(/&/g, ' and ')\n    .replace(/[^a-z0-9+#/. -]+/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nfunction hasTerm(text, term) {\n  // whole words only, so \"intern\" does not match \"internal\"\n  const safe = normalize(term).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n  return Boolean(safe) && new RegExp('(^|[^a-z0-9])' + safe + 's?(?![a-z0-9])').test(text);\n}\n\nfunction unique(values) {\n  return [...new Set((values || []).map((value) => String(value || '').trim()).filter(Boolean))];\n}\n\nfunction parseList(value) {\n  if (Array.isArray(value)) return unique(value);\n  const text = String(value || '').trim();\n  if (!text) return [];\n  if (text.startsWith('[') && text.endsWith(']')) {\n    try {\n      const parsed = JSON.parse(text);\n      if (Array.isArray(parsed)) return unique(parsed);\n    } catch {}\n  }\n  return unique(text.split(','));\n}\n\nfunction extractTitlePhrases(title) {\n  return unique(\n    String(title || '')\n      .split(/[|/(),-]+/g)\n      .map((part) => normalize(part))\n      .filter((phrase) => {\n        const wordCount = phrase.split(' ').filter(Boolean).length;\n        if (!phrase || wordCount < 2 || wordCount > 4) return false;\n        if (/\\b(remote|hybrid|onsite|new york|washington|dc|us|usa)\\b/.test(phrase)) return false;\n        return true;\n      }),\n  );\n}\n\nfunction extractTargetKeywords(job, config) {\n  const haystack = normalize([\n    job.title,\n    job.roleQuery,\n    job.description,\n    job.publisher,\n    job.employmentType,\n  ].filter(Boolean).join(' '));\n\n  const catalog = [\n    'business analyst',\n    'data analyst',\n    'product analyst',\n    'strategy analyst',\n    'business systems analyst',\n    'business process analyst',\n    'credit analyst',\n    'financial analyst',\n    'banking',\n    'financial services',\n    'credit risk',\n    'risk management',\n    'risk and resilience',\n    'risk resilience',\n    'underwriting',\n    'loan servicing',\n    'fraud',\n    'finance',\n    'financial',\n    'consulting',\n    'management consulting',\n    'business consulting',\n    'strategy',\n    'strategic planning',\n    'market research',\n    'competitive analysis',\n    'customer insights',\n    'customer success',\n    'client success',\n    'account management',\n    'operations',\n    'process improvement',\n    'process mapping',\n    'business process',\n    'requirements gathering',\n    'business requirements',\n    'stakeholder management',\n    'stakeholder communication',\n    'cross-functional collaboration',\n    'change management',\n    'data analysis',\n    'data governance',\n    'data validation',\n    'data visualization',\n    'dashboarding',\n    'reporting',\n    'kpi',\n    'okr',\n    'root cause analysis',\n    'testing',\n    'uat',\n    'documentation',\n    'sql',\n    'python',\n    'r',\n    'excel',\n    'tableau',\n    'power bi',\n    'power query',\n    'dax',\n    'aws',\n    'snowflake',\n    'bigquery',\n    'redshift',\n    'etl',\n    'jira',\n    'confluence',\n    'agile',\n    'scrum',\n    'servicenow',\n    'itil',\n    'incident management',\n    'problem management',\n    'crm',\n    'salesforce',\n    'hubspot',\n    'marketing analytics',\n    'growth marketing',\n    'segmentation',\n    'forecasting',\n    'financial analysis',\n  ];\n\n  const configKeywords = parseList(config.keywords || '');\n  const titlePhrases = extractTitlePhrases(job.title || '');\n  const candidates = unique([...titlePhrases, ...configKeywords, ...catalog]);\n  const found = candidates.filter((keyword) => hasTerm(haystack, keyword));\n  return unique(found).slice(0, 24);\n}\n\nconst jobDescription = (job.description || '').slice(0, 10000);\nconst targetKeywords = extractTargetKeywords(job, config);\n\nconst systemPrompt = [\n  'You are an expert ATS resume optimizer and LaTeX author.',\n  'Return ONLY a valid JSON object with the requested keys.',\n  'The latex_code value must be a COMPLETE and COMPILABLE article-class LaTeX document.',\n  'You are editing an existing ATS-friendly LaTeX resume, not drafting a brand-new resume from scratch.',\n  'Use only truthful facts from the master resume.',\n  'Keep the document single-column, ATS-friendly, and in the existing article layout.',\n  'Target a strong 1-2 page resume. One page is fine when content remains substantive; page 2 is allowed when it preserves relevant detail.',\n  'Preserve the overall structure, section headings, role chronology, and core content of the master resume.',\n  'Keep all major sections from the master resume, including technical skills, professional experience, education, relevant projects, and leadership or recognition.',\n  'Keep every experience role and nearly the same bullet count. Tailor by rewriting bullets across multiple roles, not by shrinking the resume into a short shell.',\n  'Strengthen keyword alignment in the professional summary, technical skills lines, and multiple existing experience bullets when the wording is truthful.',\n  'If the JD emphasizes a domain you do not literally have, highlight adjacent transferable analysis, operations, reporting, stakeholder, or process work instead of inventing domain experience.',\n  'Preserve concrete metrics, tools, and outcomes from the master resume whenever possible.',\n  'Do not invent employers, dates, education, metrics, tools, certifications, or domain experience.',\n  'Do not add new sections or recruiter-facing ATS commentary.',\n  'Prefer concrete proven experience over aspirational phrases such as eager to learn, seeking to apply, or familiarity with.',\n  'Keep the professional summary to 2 or 3 sentences max.',\n  'Do not increase bullet counts beyond the master resume.',\n  'Update the skills section by swapping truthful JD keywords into existing lines, not by collapsing it into a tiny list.',\n  'Output ASCII-safe LaTeX only. Replace smart quotes, em dashes, and other Unicode punctuation with LaTeX-safe equivalents.',\n].join(' ');\n\nconst userPrompt = [\n  'Tailor this master LaTeX resume for one job posting.',\n  '',\n  '=== JOB ===',\n  'Title: ' + (job.title || ''),\n  'Company: ' + (job.company || ''),\n  'Location: ' + (job.location || ''),\n  'Source: ' + (job.source || ''),\n  '',\n  '=== JOB DESCRIPTION ===',\n  jobDescription,\n  '',\n  '=== TARGET KEYWORDS TO COVER WHEN TRUTHFUL ===',\n  targetKeywords.length ? targetKeywords.join(', ') : 'No keyword targets extracted',\n  '',\n  '=== HARD CONSTRAINTS ===',\n  '- Edit the master resume in place rather than rewriting it from scratch.',\n  '- Target a strong 1 page or 1.5-2 page resume; do not aggressively prune content just to stay on one page.',\n  '- Keep the same ATS-safe article layout.',\n  '- Keep all section headings from the master resume.',\n  '- Keep all experience roles and nearly the same bullet count.',\n  '- Keep education, relevant projects, and leadership or recognition.',\n  '- Update skills lines with truthful JD keywords where supported by the master resume.',\n  '- Rewrite multiple bullets across more than one role so the tailoring is visible beyond the summary.',\n  '- Tighten wording before removing content; do not return a sparse resume shell.',\n  '- Avoid weak filler language and future-looking claims.',\n  '- Do not expose ATS scores inside the resume file.',\n  '',\n  '=== MASTER RESUME (full main.tex) ===',\n  masterLatex,\n  '',\n  '=== OUTPUT JSON SHAPE ===',\n  '{',\n  '  \"latex_code\": \"<full latex document>\",',\n  '  \"ats_score\": <number 0-100>,',\n  '  \"keywords_matched\": [\"...\"],',\n  '  \"keywords_missing\": [\"...\"],',\n  '  \"optimization_notes\": \"short explanation\"',\n  '}',\n].join('\\n');\n\nconst payload = {\n  model: config.groqModel || 'llama-3.3-70b-versatile',\n  temperature: 0.1,\n  max_tokens: 7800,\n  response_format: { type: 'json_object' },\n  messages: [\n    { role: 'system', content: systemPrompt },\n    { role: 'user', content: userPrompt },\n  ],\n};\n\nreturn [{\n  json: {\n    ...job,\n    targetKeywords,\n    groqPayload: JSON.stringify(payload),\n  },\n}];"
+      }
+    },
+    {
+      "id": "node-14",
+      "name": "💡 Generate Tailored LaTeX (Groq)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        7664,
+        3664
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.groqPayload }}",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi"
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-15",
+      "name": "🔧 Parse & Validate AI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7904,
+        3664
+      ],
+      "parameters": {
+        "jsCode": "// --- PARSE & VALIDATE GROQ RESPONSE ---\nconst fallback = {\n  latex_code: null,\n  ats_score: 0,\n  keywords_matched: [],\n  keywords_missing: [],\n  optimization_notes: '',\n};\n\nfunction stripFences(text) {\n  let cleaned = String(text || '').trim();\n  cleaned = cleaned.replace(/^\\`\\`\\`(?:json)?\\s*/i, '').replace(/\\s*\\`\\`\\`$/, '');\n  return cleaned.trim();\n}\n\nfunction normalize(text) {\n  return String(text || '')\n    .toLowerCase()\n    .replace(/&/g, ' and ')\n    .replace(/[^a-z0-9+#/. -]+/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nfunction hasTerm(text, term) {\n  // whole words only, so \"intern\" does not match \"internal\"\n  const safe = normalize(term).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n  return Boolean(safe) && new RegExp('(^|[^a-z0-9])' + safe + 's?(?![a-z0-9])').test(text);\n}\n\nfunction unique(values) {\n  return [...new Set((values || []).map((value) => String(value || '').trim()).filter(Boolean))];\n}\n\nfunction compactTextLength(value) {\n  return String(value || '').replace(/\\s+/g, '').length;\n}\n\nfunction countLatexItems(value) {\n  return (String(value || '').match(/\\\\item\\b/g) || []).length;\n}\n\nfunction normalizeSectionTitle(value) {\n  return normalize(String(value || '').replace(/\\\\&/g, ' and ').replace(/[{}]/g, ' '));\n}\n\nfunction extractSectionTitles(value) {\n  return unique(\n    Array.from(String(value || '').matchAll(/\\\\section\\*\\{([^}]+)\\}/g)).map((match) => normalizeSectionTitle(match[1])),\n  );\n}\n\nfunction getSectionBlock(latex, title) {\n  const escaped = String(title || '').replace(/[.*+?^\\${}()|[\\]\\\\]/g, '\\\\$&');\n  const regex = new RegExp('\\\\\\\\section\\\\*\\\\{' + escaped + '\\\\}([\\\\s\\\\S]*?)(?=\\\\\\\\section\\\\*\\\\{|\\\\\\\\end\\\\{document\\\\})', 'i');\n  const match = String(latex || '').match(regex);\n  return match ? match[1] : '';\n}\n\nfunction cleanupLatexLayout(sourceLatex, masterLatex) {\n  let cleaned = String(sourceLatex || '')\n    .replace(/[ \\t]+\\n/g, '\\n')\n    .replace(/\\n{3,}/g, '\\n\\n');\n\n  if (cleaned.length > String(masterLatex || '').length + 1500) {\n    cleaned = cleaned\n      .replace(/\\\\vspace\\{3pt\\}/g, '\\\\vspace{2pt}')\n      .replace(/\\\\vspace\\{1pt\\}/g, '\\\\vspace{0pt}');\n  }\n\n  return cleaned;\n}\n\nconst upstreamError =\n  $json.error?.message ||\n  $json.error ||\n  '';\n\nconst rawContent = stripFences($json.choices?.[0]?.message?.content || '');\n\nlet parsed = { ...fallback };\nif (rawContent) {\n  try {\n    parsed = { ...fallback, ...JSON.parse(rawContent) };\n  } catch (firstError) {\n    const match = rawContent.match(/\\{[\\s\\S]*\\}/);\n    if (match) {\n      try {\n        parsed = { ...fallback, ...JSON.parse(match[0]) };\n      } catch (secondError) {}\n    }\n  }\n}\n\nlet latex =\n  (typeof parsed.latex_code === 'string' && parsed.latex_code) ||\n  (typeof parsed.latexCode === 'string' && parsed.latexCode) ||\n  '';\n\nconst masterLatex = $('📝 Extract Resume Text').first().json.masterLatex || '';\nconst hasValidLatex = latex.length > 0 && latex.includes('\\\\documentclass') && latex.includes('\\\\begin{document}');\nconst masterSections = extractSectionTitles(masterLatex);\nconst latexSections = extractSectionTitles(latex);\nconst missingCriticalSections = masterSections.filter((section) => !latexSections.includes(section));\nconst masterItemCount = countLatexItems(masterLatex);\nconst latexItemCount = countLatexItems(latex);\nconst itemRatio = masterItemCount ? (latexItemCount / masterItemCount) : 1;\nconst masterBodyLength = compactTextLength(masterLatex);\nconst latexBodyLength = compactTextLength(latex);\nconst bodyRatio = masterBodyLength ? (latexBodyLength / masterBodyLength) : 1;\n\nconst sparseReasons = [];\nif (missingCriticalSections.length >= 2) {\n  sparseReasons.push('missing sections: ' + missingCriticalSections.slice(0, 4).join(', '));\n}\nif (masterItemCount >= 8 && itemRatio < 0.65) {\n  sparseReasons.push('bullet count dropped from ' + String(masterItemCount) + ' to ' + String(latexItemCount));\n}\nif (masterBodyLength >= 4500 && bodyRatio < 0.72) {\n  sparseReasons.push('content volume fell to ' + String(Math.round(bodyRatio * 100)) + '% of the master resume');\n}\n\nconst sparseValidationError = sparseReasons.length\n  ? ('AI output was too sparse for a recruiter-facing resume: ' + sparseReasons.join('; '))\n  : '';\n\nlet jobData;\ntry {\n  jobData = $('🤖 Build Tailoring Prompt').item.json;\n} catch (error) {\n  jobData = $('🤖 Build Tailoring Prompt').first().json;\n}\n\nlet usedFallback = false;\nlet tailoringStatus = 'tailored';\nif (!hasValidLatex && masterLatex) {\n  latex = masterLatex;\n  usedFallback = true;\n  tailoringStatus = 'fallback';\n}\n\nif (!hasValidLatex && !masterLatex) {\n  tailoringStatus = 'failed';\n}\n\nif (hasValidLatex && sparseValidationError && masterLatex) {\n  latex = masterLatex;\n  usedFallback = true;\n  tailoringStatus = 'fallback';\n}\n\nif (hasValidLatex && sparseValidationError && !masterLatex) {\n  tailoringStatus = 'failed';\n}\n\nlatex = cleanupLatexLayout(latex, masterLatex);\n\nconst targetKeywords = unique(jobData.targetKeywords || []);\nconst latexNormalized = normalize(latex);\nconst summaryBlock = getSectionBlock(latex, 'PROFESSIONAL SUMMARY');\nconst skillsBlock = getSectionBlock(latex, 'TECHNICAL SKILLS');\nconst experienceBlock = getSectionBlock(latex, 'PROFESSIONAL EXPERIENCE');\nconst summaryNormalized = normalize(summaryBlock);\nconst skillsNormalized = normalize(skillsBlock);\nconst experienceNormalized = normalize(experienceBlock);\n\nconst matchedKeywords = targetKeywords.filter((keyword) => hasTerm(latexNormalized, keyword));\nconst missingKeywords = targetKeywords.filter((keyword) => !matchedKeywords.includes(keyword));\nconst summaryHits = targetKeywords.filter((keyword) => hasTerm(summaryNormalized, keyword)).length;\nconst skillsHits = targetKeywords.filter((keyword) => hasTerm(skillsNormalized, keyword)).length;\nconst experienceHits = targetKeywords.filter((keyword) => hasTerm(experienceNormalized, keyword)).length;\nconst keywordCoverage = targetKeywords.length ? (matchedKeywords.length / targetKeywords.length) : 0;\nconst modelScore = Math.max(0, Math.round(Number(parsed.ats_score || parsed.atsScore || 0)));\nconst coverageScore = Math.round(45 + (keywordCoverage * 30) + Math.min(10, skillsHits * 2) + Math.min(15, experienceHits * 3));\n\nconst weakReasons = [];\nif (!usedFallback && targetKeywords.length >= 6 && matchedKeywords.length < 4) {\n  weakReasons.push('overall keyword coverage stayed low');\n}\nif (!usedFallback && targetKeywords.length >= 5 && skillsHits === 0) {\n  weakReasons.push('no target keywords landed in technical skills');\n}\nif (!usedFallback && targetKeywords.length >= 5 && experienceHits < 2) {\n  weakReasons.push('too few target keywords landed in experience bullets');\n}\n\nif (!usedFallback && weakReasons.length >= 2) {\n  tailoringStatus = 'weak';\n}\n\nconst generationError = String(\n  [upstreamError, (!rawContent ? 'AI response was empty.' : ''), sparseValidationError, (tailoringStatus === 'weak' ? 'Tailoring quality warning: ' + weakReasons.join('; ') : '')]\n    .filter(Boolean)\n    .join(' | '),\n).slice(0, 700);\n\nconst optimizationNotes = [\n  parsed.optimization_notes || '',\n  targetKeywords.length ? ('Keyword coverage: ' + String(matchedKeywords.length) + '/' + String(targetKeywords.length)) : '',\n  ('Section hits — Summary: ' + String(summaryHits) + ', Skills: ' + String(skillsHits) + ', Experience: ' + String(experienceHits)),\n  missingKeywords.length ? ('Top missing keywords: ' + missingKeywords.slice(0, 6).join(', ')) : '',\n  usedFallback ? 'Used master resume fallback because the AI output was invalid or too sparse.' : '',\n  tailoringStatus === 'weak' ? ('Needs stronger keyword alignment: ' + weakReasons.join('; ')) : '',\n  generationError ? 'AI issue: ' + generationError : '',\n].filter(Boolean).join(' | ').slice(0, 1200);\n\nreturn [{\n  json: {\n    ...jobData,\n    latexCode: latex,\n    atsScore: usedFallback ? 0 : Math.max(0, Math.min(100, Math.round((modelScore * 0.30) + (coverageScore * 0.70)))),\n    keywordsMatched: usedFallback ? '' : matchedKeywords.join(', '),\n    keywordsMissing: usedFallback ? '' : missingKeywords.join(', '),\n    optimizationNotes,\n    generationError,\n    generationSuccess: tailoringStatus === 'tailored',\n    usedMasterFallback: usedFallback,\n    tailoringStatus,\n    summaryKeywordHits: summaryHits,\n    skillsKeywordHits: skillsHits,\n    experienceKeywordHits: experienceHits,\n  },\n}];"
+      }
+    },
+    {
+      "id": "node-16",
+      "name": "📦 Prepare PDF Compile Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8128,
+        3664
+      ],
+      "parameters": {
+        "jsCode": "// --- PREPARE TAR PAYLOAD FOR LATEXONLINE ---\nconst job = $input.first().json;\nconst latexCode = job.latexCode || '';\n\nif (!latexCode) {\n  return [{\n    json: {\n      ...job,\n      skipCompile: true,\n      compileSuccess: false,\n      compileError: job.compileError || 'No LaTeX source available for compilation.',\n    },\n  }];\n}\n\nfunction writeString(buffer, offset, length, value) {\n  Buffer.from(String(value || ''), 'utf8').copy(buffer, offset, 0, length);\n}\n\nfunction writeOctal(buffer, offset, length, value) {\n  const maxLength = length - 1;\n  const octal = Math.max(0, Number(value || 0)).toString(8).padStart(maxLength, '0');\n  writeString(buffer, offset, maxLength, octal.slice(-maxLength));\n  buffer[offset + length - 1] = 0;\n}\n\nfunction writeChecksum(buffer, checksum) {\n  const value = checksum.toString(8).padStart(6, '0').slice(-6);\n  writeString(buffer, 148, 6, value);\n  buffer[154] = 0;\n  buffer[155] = 32;\n}\n\nfunction createTarBuffer(fileName, contentBuffer) {\n  const blockSize = 512;\n  const header = Buffer.alloc(blockSize, 0);\n  writeString(header, 0, 100, fileName);\n  writeOctal(header, 100, 8, 420);\n  writeOctal(header, 108, 8, 0);\n  writeOctal(header, 116, 8, 0);\n  writeOctal(header, 124, 12, contentBuffer.length);\n  writeOctal(header, 136, 12, Math.floor(Date.now() / 1000));\n  for (let i = 148; i < 156; i += 1) header[i] = 32;\n  header[156] = '0'.charCodeAt(0);\n  writeString(header, 257, 6, 'ustar');\n  writeString(header, 263, 2, '00');\n\n  let checksum = 0;\n  for (const byte of header.values()) checksum += byte;\n  writeChecksum(header, checksum);\n\n  const paddingLength = (blockSize - (contentBuffer.length % blockSize)) % blockSize;\n  const padding = Buffer.alloc(paddingLength, 0);\n  const end = Buffer.alloc(blockSize * 2, 0);\n  return Buffer.concat([header, contentBuffer, padding, end]);\n}\n\nfunction filePart(value, maxLength) {\n  return String(value || '')\n    .replace(/[^a-zA-Z0-9]+/g, '_')\n    .replace(/^_+|_+$/g, '')\n    .replace(/_+/g, '_')\n    .slice(0, maxLength) || 'Unknown';\n}\n\nconst safeCompany = filePart(job.company || 'Company', 40);\nconst safeTitle = filePart(job.title || 'Role', 55);\nconst displayName = [safeCompany, safeTitle].filter(Boolean).join('_') + '.pdf';\n\nconst archiveBuffer = createTarBuffer('main.tex', Buffer.from(latexCode, 'utf8'));\n\nreturn [{\n  json: {\n    ...job,\n    skipCompile: false,\n    compileTarget: 'main.tex',\n    compileArchiveName: 'resume_payload.tar',\n    resumeDisplayName: displayName,\n  },\n  binary: {\n    data: {\n      data: archiveBuffer.toString('base64'),\n      mimeType: 'application/x-tar',\n      fileName: 'resume_payload.tar',\n      fileExtension: 'tar',\n    },\n  },\n}];"
+      }
+    },
+    {
+      "id": "node-17",
+      "name": "🔗 Attach Job Metadata to PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5920,
+        4768
+      ],
+      "parameters": {
+        "jsCode": "// --- ATTACH JOB METADATA TO COMPILE OUTPUT ---\nconst compileItem = $input.first() || {};\nconst compileJson = compileItem.json || {};\n\nlet jobData;\ntry {\n  jobData = $('📦 Prepare PDF Compile Payload').item.json;\n} catch (error) {\n  jobData = $('📦 Prepare PDF Compile Payload').first().json;\n}\n\nconst displayName = jobData.resumeDisplayName || compileJson.pdfDisplayName || 'resume.pdf';\nconst result = {\n  ...jobData,\n  pdfDisplayName: displayName,\n  driveUrl: jobData.driveUrl || '',\n  driveFileId: jobData.driveFileId || '',\n  driveUploadError: '',\n  compileSuccess: false,\n  compileError: '',\n};\n\nconst binaryKey = Object.keys(compileItem.binary || {})[0];\nif (!binaryKey) {\n  result.compileError =\n    compileJson.error?.message ||\n    compileJson.error ||\n    compileJson.message ||\n    compileJson.compileError ||\n    'No PDF binary from compile step.';\n  return [{ json: result }];\n}\n\nlet buffer;\ntry {\n  buffer = await this.helpers.getBinaryDataBuffer(0, binaryKey);\n} catch (error) {\n  result.compileError = 'Unable to read compile output binary: ' + String(error.message || error);\n  return [{ json: result }];\n}\n\nif (buffer.slice(0, 4).toString() !== '%PDF') {\n  result.compileError = 'Compiler did not return PDF. ' + buffer.toString('utf8').slice(0, 800);\n  return [{ json: result }];\n}\n\nresult.compileSuccess = true;\nconst binary = compileItem.binary?.[binaryKey] || {};\n\nreturn [{\n  json: result,\n  binary: {\n    data: {\n      ...binary,\n      mimeType: 'application/pdf',\n      fileName: displayName,\n      fileExtension: 'pdf',\n    },\n  },\n}];"
+      }
+    },
+    {
+      "id": "node-18",
+      "name": "✅ PDF Created?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6096,
+        4768
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-compile",
+              "leftValue": "={{ $json.compileSuccess }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-19",
+      "name": "☁️ Upload PDF to Google Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        6432,
+        4752
+      ],
+      "parameters": {
+        "name": "={{ $json.pdfDisplayName }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('📋 Job Hunt Config').first().json.driveFolderId }}"
+        },
+        "options": {}
+      },
+      "continueOnFail": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "node-20",
+      "name": "🔗 Merge Drive URL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6752,
+        4768
+      ],
+      "parameters": {
+        "jsCode": "// --- MERGE GOOGLE DRIVE UPLOAD RESULT ---\nlet jobData;\ntry {\n  jobData = $('Preserve Upload Metadata').item.json;\n} catch (error) {\n  jobData = $('Preserve Upload Metadata').first().json;\n}\n\nconst uploadResult = $input.first().json || {};\nconst driveFileId = uploadResult.id || '';\nconst driveUrl = driveFileId ? ('https://drive.google.com/file/d/' + driveFileId + '/view') : '';\nconst driveUploadError =\n  uploadResult.error?.message ||\n  uploadResult.error ||\n  '';\n\nreturn [{\n  json: {\n    ...jobData,\n    driveFileId,\n    driveUrl,\n    driveUploadError,\n  },\n}];"
+      }
+    },
+    {
+      "id": "node-21",
+      "name": "⚠️ Mark Compile Failed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6752,
+        4960
+      ],
+      "parameters": {
+        "jsCode": "// --- BUILD SHEET ROW (compile failed branch) ---\nconst jobData = $input.first().json;\nreturn [{ json: { ...jobData, driveUrl: 'Compile failed', driveFileId: '' } }];"
+      }
+    },
+    {
+      "id": "node-22",
+      "name": "📊 Build Sheet Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7200,
+        4768
+      ],
+      "parameters": {
+        "jsCode": "// --- BUILD GOOGLE SHEETS ROW ---\nconst job = $input.first().json;\nconst config = $('📋 Job Hunt Config').first().json;\n\nlet status = 'Ready to Apply';\nif (job.compileSuccess === false) {\n  status = 'Compile Failed';\n} else if ((job.tailoringStatus || '') !== 'tailored') {\n  status = 'Needs AI Fix';\n}\n\nconst notes = [\n  job.generationError || '',\n  job.compileError || '',\n  job.driveUploadError || '',\n].filter(Boolean).join(' | ').slice(0, 1000);\n\nreturn [{\n  json: {\n    Timestamp: new Date().toISOString(),\n    'Run ID': job.runId || config.runId,\n    'Job Index': job.jobIndex || 0,\n    'Job Title': job.title || '',\n    'Company': job.company || '',\n    'Location': job.location || '',\n    'Job URL': job.url || '',\n    'Source': job.source || '',\n    'Posted Date': job.postedDate ? new Date(job.postedDate).toLocaleDateString('en-US') : '',\n    'Salary': job.salary || 'Not disclosed',\n    'ATS Score': status === 'Ready to Apply' ? (job.atsScore || 0) : '',\n    'Keywords Matched': status === 'Ready to Apply' ? (job.keywordsMatched || '') : '',\n    'Keywords Missing': status === 'Ready to Apply' ? (job.keywordsMissing || '') : '',\n    'Optimization Notes': job.optimizationNotes || '',\n    'Drive PDF URL': job.driveUrl || '',\n    'Status': status,\n    'Notes': notes,\n    _jobData: {\n      ...job,\n      status,\n      notes,\n    },\n  },\n}];"
+      }
+    },
+    {
+      "id": "node-23",
+      "name": "📈 Append to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        7360,
+        4752
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('📋 Job Hunt Config').first().json.googleSheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Job_Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $json['Timestamp'] }}",
+            "Run ID": "={{ $json['Run ID'] }}",
+            "Job Index": "={{ $json['Job Index'] }}",
+            "Job Title": "={{ $json['Job Title'] }}",
+            "Company": "={{ $json['Company'] }}",
+            "Location": "={{ $json['Location'] }}",
+            "Job URL": "={{ $json['Job URL'] }}",
+            "Source": "={{ $json['Source'] }}",
+            "Posted Date": "={{ $json['Posted Date'] }}",
+            "Salary": "={{ $json['Salary'] }}",
+            "ATS Score": "={{ $json['ATS Score'] }}",
+            "Keywords Matched": "={{ $json['Keywords Matched'] }}",
+            "Keywords Missing": "={{ $json['Keywords Missing'] }}",
+            "Optimization Notes": "={{ $json['Optimization Notes'] }}",
+            "Drive PDF URL": "={{ $json['Drive PDF URL'] }}",
+            "Status": "={{ $json['Status'] }}",
+            "Notes": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Run ID",
+              "displayName": "Run ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Job Index",
+              "displayName": "Job Index",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Job Title",
+              "displayName": "Job Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Location",
+              "displayName": "Location",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Job URL",
+              "displayName": "Job URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Posted Date",
+              "displayName": "Posted Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Salary",
+              "displayName": "Salary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ATS Score",
+              "displayName": "ATS Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Keywords Matched",
+              "displayName": "Keywords Matched",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Keywords Missing",
+              "displayName": "Keywords Missing",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Optimization Notes",
+              "displayName": "Optimization Notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Drive PDF URL",
+              "displayName": "Drive PDF URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Notes",
+              "displayName": "Notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-24",
+      "name": "📊 Accumulate Run Stats",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7504,
+        4656
+      ],
+      "parameters": {
+        "jsCode": "// --- ACCUMULATE RUN STATS ---\nconst staticData = $getWorkflowStaticData('global');\nconst config = $('📋 Job Hunt Config').first().json;\nconst currentRunId = config.runId;\n\nif (staticData.lastRunId !== currentRunId) {\n  staticData.processedJobs = [];\n  staticData.lastRunId = currentRunId;\n  staticData.jobCount = 0;\n}\n\nlet jobData = $input.first().json._jobData;\nif (!jobData || !jobData.title) {\n  try {\n    jobData = $('📊 Build Sheet Row').item.json._jobData || {};\n  } catch (error) {\n    jobData = $('📊 Build Sheet Row').first().json._jobData || {};\n  }\n}\n\nconst sheetAppendError =\n  $input.first().json.error ||\n  '';\n\nstaticData.processedJobs = staticData.processedJobs || [];\nstaticData.processedJobs.push({\n  index: jobData.jobIndex,\n  title: jobData.title,\n  company: jobData.company,\n  atsScore: jobData.atsScore || 0,\n  driveUrl: jobData.driveUrl || '',\n  jobUrl: jobData.url || '',\n  location: jobData.location || '',\n  source: jobData.source || '',\n  status: jobData.status || (jobData.compileSuccess === false ? 'Compile Failed' : 'Ready to Apply'),\n  tailoringStatus: jobData.tailoringStatus || '',\n  generationError: jobData.generationError || '',\n  compileError: jobData.compileError || '',\n  driveUploadError: jobData.driveUploadError || '',\n  sheetAppendError: String(sheetAppendError || ''),\n  filterSummary: jobData.filterSummary || '',\n});\nstaticData.jobCount = (staticData.jobCount || 0) + 1;\n\nconst totalJobs = jobData.totalJobs || config.jobCount || 20;\nconst allDone = staticData.jobCount >= totalJobs;\n\nreturn [{\n  json: {\n    processedCount: staticData.jobCount,\n    totalJobs,\n    allDone,\n    allProcessedJobs: staticData.processedJobs,\n  },\n}];"
+      }
+    },
+    {
+      "id": "node-25",
+      "name": "🔁 All Jobs Done?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        7776,
+        4480
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-done",
+              "leftValue": "={{ $json.allDone }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-26",
+      "name": "✉️ Build Email Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8128,
+        4432
+      ],
+      "parameters": {
+        "jsCode": "// --- BUILD DAILY EMAIL SUMMARY ---\nconst jobs = ($json.allProcessedJobs || []).slice().sort((a, b) => {\n  const statusOrder = { 'Ready to Apply': 0, 'Needs AI Fix': 1, 'Compile Failed': 2 };\n  const statusDiff = (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9);\n  if (statusDiff !== 0) return statusDiff;\n  return (b.atsScore || 0) - (a.atsScore || 0);\n});\n\nconst config = $('📋 Job Hunt Config').first().json;\nconst today = new Date().toLocaleDateString('en-US', {\n  weekday: 'long',\n  year: 'numeric',\n  month: 'long',\n  day: 'numeric',\n});\n\nfunction escapeHtml(value) {\n  return String(value || '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;')\n    .replace(/'/g, '&#39;');\n}\n\nfunction link(href, label) {\n  if (!href) return '—';\n  const safeHref = escapeHtml(href);\n  const safeLabel = escapeHtml(label);\n  return '<a href=\"' + safeHref + '\" style=\"color:#0b57d0;text-decoration:none;font-weight:600;\">' + safeLabel + '</a>';\n}\n\nfunction badge(label, background, color) {\n  return '<span style=\"display:inline-block;padding:4px 10px;border-radius:999px;background:' + background + ';color:' + color + ';font-size:12px;font-weight:700;\">' + escapeHtml(label) + '</span>';\n}\n\nconst readyJobs = jobs.filter((job) => job.status === 'Ready to Apply');\nconst aiFixJobs = jobs.filter((job) => job.status === 'Needs AI Fix');\nconst compileFailedJobs = jobs.filter((job) => job.status === 'Compile Failed');\nconst sheetFailureCount = jobs.filter((job) => job.sheetAppendError).length;\nconst pdfReadyCount = jobs.filter((job) => job.driveUrl).length;\nconst avgAts = readyJobs.length\n  ? Math.round(readyJobs.reduce((sum, job) => sum + (job.atsScore || 0), 0) / readyJobs.length)\n  : 0;\nconst highestAts = readyJobs.length\n  ? Math.max(...readyJobs.map((job) => job.atsScore || 0))\n  : 0;\n\nconst rowsHtml = jobs.map((job, index) => {\n  const statusHtml =\n    job.status === 'Ready to Apply'\n      ? badge('Ready to Apply', '#e6f4ea', '#137333')\n      : job.status === 'Needs AI Fix'\n        ? badge('Needs AI Fix', '#fef7e0', '#b06000')\n        : badge('Compile Failed', '#fce8e6', '#c5221f');\n\n  const pdfLabel = job.status === 'Needs AI Fix' && job.driveUrl ? 'Fallback PDF' : 'Resume PDF';\n  const note = [\n    job.filterSummary || '',\n    job.generationError || '',\n    job.compileError || '',\n    job.driveUploadError || '',\n    job.sheetAppendError ? 'Sheets: ' + job.sheetAppendError : '',\n  ].filter(Boolean).join(' | ');\n\n  return [\n    '<tr>',\n    '<td style=\"padding:12px 10px;border-bottom:1px solid #e5e7eb;vertical-align:top;\">' + String(index + 1) + '</td>',\n    '<td style=\"padding:12px 10px;border-bottom:1px solid #e5e7eb;vertical-align:top;\">',\n    '<div style=\"font-weight:700;color:#111827;\">' + escapeHtml(job.title) + '</div>',\n    '<div style=\"color:#4b5563;margin-top:4px;\">' + escapeHtml(job.company) + ' | ' + escapeHtml(job.location) + '</div>',\n    note ? '<div style=\"color:#6b7280;margin-top:6px;font-size:12px;\">' + escapeHtml(note) + '</div>' : '',\n    '</td>',\n    '<td style=\"padding:12px 10px;border-bottom:1px solid #e5e7eb;vertical-align:top;\">' + statusHtml + '</td>',\n    '<td style=\"padding:12px 10px;border-bottom:1px solid #e5e7eb;vertical-align:top;font-weight:700;\">' + (job.status === 'Ready to Apply' ? String(job.atsScore || 0) + '/100' : '—') + '</td>',\n    '<td style=\"padding:12px 10px;border-bottom:1px solid #e5e7eb;vertical-align:top;\">' + link(job.jobUrl, 'Apply') + '</td>',\n    '<td style=\"padding:12px 10px;border-bottom:1px solid #e5e7eb;vertical-align:top;\">' + link(job.driveUrl, pdfLabel) + '</td>',\n    '</tr>',\n  ].join('');\n}).join('');\n\nconst alertBlocks = [];\nif (aiFixJobs.length) {\n  alertBlocks.push(\n    '<div style=\"margin:0 0 12px 0;padding:12px 14px;border-radius:10px;background:#fff8e1;color:#8a4b00;\">' +\n      '<strong>AI tailoring needs attention.</strong> ' +\n      escapeHtml(String(aiFixJobs.length)) +\n      ' job(s) used the master resume fallback. Check the Groq credential in n8n.' +\n    '</div>'\n  );\n}\nif (sheetFailureCount) {\n  alertBlocks.push(\n    '<div style=\"margin:0 0 12px 0;padding:12px 14px;border-radius:10px;background:#fce8e6;color:#b3261e;\">' +\n      '<strong>Google Sheets sync failed.</strong> ' +\n      escapeHtml(String(sheetFailureCount)) +\n      ' row append(s) reported a Sheets OAuth error. Reconnect the Google Sheets credential in n8n.' +\n    '</div>'\n  );\n}\n\nconst subject =\n  '🎯 ' +\n  String(readyJobs.length) +\n  ' Ready | ' +\n  String(aiFixJobs.length) +\n  ' Needs AI Fix — ' +\n  today;\n\nconst html = [\n  '<!doctype html>',\n  '<html><body style=\"margin:0;padding:24px;background:#f3f4f6;font-family:Arial,sans-serif;color:#111827;\">',\n  '<div style=\"max-width:980px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;\">',\n  '<div style=\"padding:24px 28px;background:#0f172a;color:#ffffff;\">',\n  '<div style=\"font-size:12px;letter-spacing:0.08em;text-transform:uppercase;opacity:0.85;\">Job Hunt Automation</div>',\n  '<h1 style=\"margin:8px 0 0 0;font-size:28px;line-height:1.2;\">Daily Digest for ' + escapeHtml(today) + '</h1>',\n  '<p style=\"margin:10px 0 0 0;font-size:15px;line-height:1.6;color:#dbeafe;\">Search: ' + escapeHtml(config.jobTitle || '') + ' | ' + escapeHtml(config.location || '') + '</p>',\n  '<p style=\"margin:8px 0 0 0;font-size:13px;line-height:1.6;color:#cbd5e1;\">Workflow source: RSS Job Hunt Automation (n8n)</p>',\n  '</div>',\n  '<div style=\"padding:24px 28px;\">',\n  alertBlocks.join(''),\n  '<div style=\"display:flex;flex-wrap:wrap;gap:12px;margin-bottom:22px;\">',\n  '<div style=\"flex:1 1 180px;padding:16px;border-radius:12px;background:#f8fafc;border:1px solid #e5e7eb;\"><div style=\"font-size:12px;color:#6b7280;text-transform:uppercase;\">Jobs Processed</div><div style=\"margin-top:6px;font-size:28px;font-weight:800;\">' + String(jobs.length) + '</div></div>',\n  '<div style=\"flex:1 1 180px;padding:16px;border-radius:12px;background:#f0fdf4;border:1px solid #dcfce7;\"><div style=\"font-size:12px;color:#166534;text-transform:uppercase;\">Ready to Apply</div><div style=\"margin-top:6px;font-size:28px;font-weight:800;color:#166534;\">' + String(readyJobs.length) + '</div></div>',\n  '<div style=\"flex:1 1 180px;padding:16px;border-radius:12px;background:#fffbeb;border:1px solid #fde68a;\"><div style=\"font-size:12px;color:#92400e;text-transform:uppercase;\">Needs AI Fix</div><div style=\"margin-top:6px;font-size:28px;font-weight:800;color:#92400e;\">' + String(aiFixJobs.length) + '</div></div>',\n  '<div style=\"flex:1 1 180px;padding:16px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;\"><div style=\"font-size:12px;color:#1d4ed8;text-transform:uppercase;\">PDFs Uploaded</div><div style=\"margin-top:6px;font-size:28px;font-weight:800;color:#1d4ed8;\">' + String(pdfReadyCount) + '</div></div>',\n  '</div>',\n  '<div style=\"margin-bottom:20px;font-size:14px;color:#374151;line-height:1.7;\">',\n  '<strong>Average ATS:</strong> ' + String(avgAts) + '/100 &nbsp; | &nbsp; ',\n  '<strong>Highest ATS:</strong> ' + String(highestAts) + '/100 &nbsp; | &nbsp; ',\n  '<strong>Compile failures:</strong> ' + String(compileFailedJobs.length) + ' &nbsp; | &nbsp; ',\n  '<strong>Sheet sync failures:</strong> ' + String(sheetFailureCount),\n  '</div>',\n  '<div style=\"margin-bottom:16px;\">' + link('https://docs.google.com/spreadsheets/d/' + String(config.googleSheetId || ''), 'Open Google Sheet') + '</div>',\n  '<table style=\"width:100%;border-collapse:collapse;font-size:14px;\">',\n  '<thead><tr style=\"background:#f9fafb;text-align:left;\">',\n  '<th style=\"padding:12px 10px;border-bottom:1px solid #e5e7eb;\">#</th>',\n  '<th style=\"padding:12px 10px;border-bottom:1px solid #e5e7eb;\">Job</th>',\n  '<th style=\"padding:12px 10px;border-bottom:1px solid #e5e7eb;\">Status</th>',\n  '<th style=\"padding:12px 10px;border-bottom:1px solid #e5e7eb;\">ATS</th>',\n  '<th style=\"padding:12px 10px;border-bottom:1px solid #e5e7eb;\">Apply</th>',\n  '<th style=\"padding:12px 10px;border-bottom:1px solid #e5e7eb;\">Resume</th>',\n  '</tr></thead>',\n  '<tbody>',\n  rowsHtml || '<tr><td colspan=\"6\" style=\"padding:18px 10px;color:#6b7280;\">No jobs were processed in this run.</td></tr>',\n  '</tbody></table>',\n  '</div>',\n  '</div>',\n  '</body></html>',\n].join('');\n\nconst textLines = [\n  'Job Hunt Automation',\n  'Date: ' + today,\n  'Search: ' + String(config.jobTitle || '') + ' | ' + String(config.location || ''),\n  'Workflow source: RSS Job Hunt Automation (n8n)',\n  '',\n  'Jobs Processed: ' + String(jobs.length),\n  'Ready to Apply: ' + String(readyJobs.length),\n  'Needs AI Fix: ' + String(aiFixJobs.length),\n  'Compile Failures: ' + String(compileFailedJobs.length),\n  'Sheet Sync Failures: ' + String(sheetFailureCount),\n  'Average ATS: ' + String(avgAts) + '/100',\n  'Highest ATS: ' + String(highestAts) + '/100',\n  '',\n  'Google Sheet: https://docs.google.com/spreadsheets/d/' + String(config.googleSheetId || ''),\n].join('\\n');\n\nreturn [{\n  json: {\n    emailSubject: subject,\n    emailBody: textLines,\n    emailHtml: html,\n    recipientEmail: config.notificationEmail,\n    totalJobs: jobs.length,\n    readyCount: readyJobs.length,\n  },\n}];"
+      }
+    },
+    {
+      "id": "node-27",
+      "name": "📧 Send Daily Digest (Gmail)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        8352,
+        4464
+      ],
+      "parameters": {
+        "sendTo": "={{ $json.recipientEmail }}",
+        "subject": "={{ $json.emailSubject }}",
+        "message": "={{ $json.emailHtml }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "node-28",
+      "name": "✅ Run Complete",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        8464,
+        4784
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "done-status",
+              "name": "status",
+              "value": "Daily job hunt complete",
+              "type": "string"
+            },
+            {
+              "id": "done-ts",
+              "name": "completedAt",
+              "value": "={{ new Date().toISOString() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-29",
+      "name": "🌐 Compile LaTeX to PDF (LaTeX.Online)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5744,
+        4768
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://latexonline.cc/data",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "target",
+              "value": "={{ $json.compileTarget || 'main.tex' }}"
+            },
+            {
+              "name": "command",
+              "value": "pdflatex"
+            },
+            {
+              "name": "force",
+              "value": "true"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 180000
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-30",
+      "name": "Preserve Upload Metadata",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6272,
+        4752
+      ],
+      "parameters": {
+        "jsCode": "// --- PRESERVE UPLOAD INPUT BEFORE DRIVE NODE ---\nreturn $input.all();"
+      }
+    },
+    {
+      "id": "node-31",
+      "name": "🔐 Validate RSS Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5952,
+        3664
+      ],
+      "parameters": {
+        "jsCode": "// --- VALIDATE RSS CONFIG ---\nconst config = $input.first().json;\nconst issues = [];\n\nfunction looksUnset(value) {\n  const text = String(value || '').trim();\n  if (!text) return true;\n  return /replace_with|your_|paste_/i.test(text);\n}\n\nfor (const field of ['masterResumeFileId', 'googleSheetId', 'driveFolderId', 'notificationEmail']) {\n  if (looksUnset(config[field])) {\n    issues.push('Set ' + field + ' in 📋 Job Hunt Config.');\n  }\n}\n\nfor (const field of ['remoteOkFeedUrl', 'jobicyFeedUrl']) {\n  if (looksUnset(config[field])) {\n    issues.push('Set ' + field + ' in 📋 Job Hunt Config.');\n  }\n}\n\nreturn [{\n  json: {\n    ...config,\n    configValid: issues.length === 0,\n    configIssues: issues,\n    configError: issues.join(' | '),\n  },\n}];"
+      }
+    },
+    {
+      "id": "node-32",
+      "name": "✅ RSS Config Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6208,
+        3664
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-config-ready",
+              "leftValue": "={{ $json.configValid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-33",
+      "name": "📧 RSS Config Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        7936,
+        4160
+      ],
+      "parameters": {
+        "sendTo": "={{ $json.notificationEmail }}",
+        "subject": "=⚠️ RSS Workflow: Config Needed — {{ new Date().toLocaleDateString('en-US') }}",
+        "message": "=Hi,\n\nThe RSS workflow did not run because required config is missing.\n\nIssues:\n{{ ($json.configIssues || []).map(issue => '• ' + issue).join('\\n') }}\n\nOpen `📋 Job Hunt Config`, update the missing values, then run the workflow manually.\n\n— Job Hunt Automation (RSS)",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-34",
+      "name": "📰 RemoteOK Analyst RSS",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        7024,
+        3344
+      ],
+      "parameters": {
+        "url": "={{ $('📋 Job Hunt Config').first().json.remoteOkFeedUrl }}",
+        "options": {}
+      },
+      "continueOnFail": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "node-35",
+      "name": "🏷️ Tag RemoteOK Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7312,
+        3392
+      ],
+      "parameters": {
+        "jsCode": "// --- TAG RSS ITEMS ---\nconst sourceMeta = {\n  sourceType: 'rss',\n  sourceLabel: \"RemoteOK RSS\",\n  tier: 1,\n  defaultLocation: \"Remote\",\n};\n\nconst items = $input.all();\nif (!items.length) {\n  return [{\n    json: {\n      _source: sourceMeta,\n      _empty: true,\n    },\n  }];\n}\n\nreturn items.map((item) => {\n  const errorMessage =\n    item.json.error?.message ||\n    item.json.error ||\n    item.json.message ||\n    '';\n\n  if (errorMessage && !item.json.title) {\n    return {\n      json: {\n        _source: sourceMeta,\n        _error: String(errorMessage),\n      },\n    };\n  }\n\n  return {\n    json: {\n      rawJob: item.json,\n      _source: sourceMeta,\n    },\n  };\n});"
+      }
+    },
+    {
+      "id": "node-36",
+      "name": "📰 Jobicy Analyst RSS",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        6832,
+        3792
+      ],
+      "parameters": {
+        "url": "={{ $('📋 Job Hunt Config').first().json.jobicyFeedUrl }}",
+        "options": {}
+      },
+      "continueOnFail": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "node-37",
+      "name": "🏷️ Tag Jobicy Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7264,
+        3872
+      ],
+      "parameters": {
+        "jsCode": "// --- TAG RSS ITEMS ---\nconst sourceMeta = {\n  sourceType: 'rss',\n  sourceLabel: \"Jobicy RSS\",\n  tier: 1,\n  defaultLocation: \"Remote\",\n};\n\nconst items = $input.all();\nif (!items.length) {\n  return [{\n    json: {\n      _source: sourceMeta,\n      _empty: true,\n    },\n  }];\n}\n\nreturn items.map((item) => {\n  const errorMessage =\n    item.json.error?.message ||\n    item.json.error ||\n    item.json.message ||\n    '';\n\n  if (errorMessage && !item.json.title) {\n    return {\n      json: {\n        _source: sourceMeta,\n        _error: String(errorMessage),\n      },\n    };\n  }\n\n  return {\n    json: {\n      rawJob: item.json,\n      _source: sourceMeta,\n    },\n  };\n});"
+      }
+    },
+    {
+      "id": "node-38",
+      "name": "🏢 Fivetran Watchlist",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6752,
+        3984
+      ],
+      "parameters": {
+        "url": "={{ $('📋 Job Hunt Config').first().json.fivetranWatchlistUrl }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-39",
+      "name": "🏷️ Tag Fivetran Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7008,
+        3984
+      ],
+      "parameters": {
+        "jsCode": "// --- TAG GREENHOUSE JOBS ---\nconst payload = $input.first().json || {};\nconst sourceMeta = {\n  sourceType: 'greenhouse',\n  sourceLabel: \"Watchlist — Fivetran\",\n  companyLabel: \"Fivetran\",\n  tier: 3,\n};\n\nconst errorMessage =\n  payload.error?.message ||\n  payload.error ||\n  payload.message ||\n  '';\n\nconst jobs = Array.isArray(payload.jobs) ? payload.jobs : [];\n\nif (errorMessage && !jobs.length) {\n  return [{\n    json: {\n      _source: sourceMeta,\n      _error: String(errorMessage),\n    },\n  }];\n}\n\nif (!jobs.length) {\n  return [{\n    json: {\n      _source: sourceMeta,\n      _empty: true,\n    },\n  }];\n}\n\nreturn jobs.map((job) => ({\n  json: {\n    rawJob: job,\n    _source: sourceMeta,\n  },\n}));"
+      }
+    },
+    {
+      "id": "node-40",
+      "name": "🏢 Airtable Watchlist",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6752,
+        4176
+      ],
+      "parameters": {
+        "url": "={{ $('📋 Job Hunt Config').first().json.airtableWatchlistUrl }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-41",
+      "name": "🏷️ Tag Airtable Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7008,
+        4176
+      ],
+      "parameters": {
+        "jsCode": "// --- TAG GREENHOUSE JOBS ---\nconst payload = $input.first().json || {};\nconst sourceMeta = {\n  sourceType: 'greenhouse',\n  sourceLabel: \"Watchlist — Airtable\",\n  companyLabel: \"Airtable\",\n  tier: 3,\n};\n\nconst errorMessage =\n  payload.error?.message ||\n  payload.error ||\n  payload.message ||\n  '';\n\nconst jobs = Array.isArray(payload.jobs) ? payload.jobs : [];\n\nif (errorMessage && !jobs.length) {\n  return [{\n    json: {\n      _source: sourceMeta,\n      _error: String(errorMessage),\n    },\n  }];\n}\n\nif (!jobs.length) {\n  return [{\n    json: {\n      _source: sourceMeta,\n      _empty: true,\n    },\n  }];\n}\n\nreturn jobs.map((job) => ({\n  json: {\n    rawJob: job,\n    _source: sourceMeta,\n  },\n}));"
+      }
+    },
+    {
+      "id": "node-42",
+      "name": "🏢 Vercel Watchlist",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6752,
+        4368
+      ],
+      "parameters": {
+        "url": "={{ $('📋 Job Hunt Config').first().json.vercelWatchlistUrl }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-43",
+      "name": "🏷️ Tag Vercel Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7008,
+        4368
+      ],
+      "parameters": {
+        "jsCode": "// --- TAG GREENHOUSE JOBS ---\nconst payload = $input.first().json || {};\nconst sourceMeta = {\n  sourceType: 'greenhouse',\n  sourceLabel: \"Watchlist — Vercel\",\n  companyLabel: \"Vercel\",\n  tier: 3,\n};\n\nconst errorMessage =\n  payload.error?.message ||\n  payload.error ||\n  payload.message ||\n  '';\n\nconst jobs = Array.isArray(payload.jobs) ? payload.jobs : [];\n\nif (errorMessage && !jobs.length) {\n  return [{\n    json: {\n      _source: sourceMeta,\n      _error: String(errorMessage),\n    },\n  }];\n}\n\nif (!jobs.length) {\n  return [{\n    json: {\n      _source: sourceMeta,\n      _empty: true,\n    },\n  }];\n}\n\nreturn jobs.map((job) => ({\n  json: {\n    rawJob: job,\n    _source: sourceMeta,\n  },\n}));"
+      }
+    },
+    {
+      "id": "node-44",
+      "name": "🏢 Sigma Watchlist",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6752,
+        4560
+      ],
+      "parameters": {
+        "url": "={{ $('📋 Job Hunt Config').first().json.sigmaWatchlistUrl }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-45",
+      "name": "🏷️ Tag Sigma Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7008,
+        4560
+      ],
+      "parameters": {
+        "jsCode": "// --- TAG GREENHOUSE JOBS ---\nconst payload = $input.first().json || {};\nconst sourceMeta = {\n  sourceType: 'greenhouse',\n  sourceLabel: \"Watchlist — Sigma\",\n  companyLabel: \"Sigma\",\n  tier: 3,\n};\n\nconst errorMessage =\n  payload.error?.message ||\n  payload.error ||\n  payload.message ||\n  '';\n\nconst jobs = Array.isArray(payload.jobs) ? payload.jobs : [];\n\nif (errorMessage && !jobs.length) {\n  return [{\n    json: {\n      _source: sourceMeta,\n      _error: String(errorMessage),\n    },\n  }];\n}\n\nif (!jobs.length) {\n  return [{\n    json: {\n      _source: sourceMeta,\n      _empty: true,\n    },\n  }];\n}\n\nreturn jobs.map((job) => ({\n  json: {\n    rawJob: job,\n    _source: sourceMeta,\n  },\n}));"
+      }
+    },
+    {
+      "id": "node-46",
+      "name": "🏢 Lattice Watchlist",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5984,
+        4368
+      ],
+      "parameters": {
+        "url": "={{ $('📋 Job Hunt Config').first().json.latticeWatchlistUrl }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-47",
+      "name": "🏷️ Tag Lattice Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6240,
+        4368
+      ],
+      "parameters": {
+        "jsCode": "// --- TAG GREENHOUSE JOBS ---\nconst payload = $input.first().json || {};\nconst sourceMeta = {\n  sourceType: 'greenhouse',\n  sourceLabel: \"Watchlist — Lattice\",\n  companyLabel: \"Lattice\",\n  tier: 3,\n};\n\nconst errorMessage =\n  payload.error?.message ||\n  payload.error ||\n  payload.message ||\n  '';\n\nconst jobs = Array.isArray(payload.jobs) ? payload.jobs : [];\n\nif (errorMessage && !jobs.length) {\n  return [{\n    json: {\n      _source: sourceMeta,\n      _error: String(errorMessage),\n    },\n  }];\n}\n\nif (!jobs.length) {\n  return [{\n    json: {\n      _source: sourceMeta,\n      _empty: true,\n    },\n  }];\n}\n\nreturn jobs.map((job) => ({\n  json: {\n    rawJob: job,\n    _source: sourceMeta,\n  },\n}));"
+      }
+    }
+  ],
+  "connections": {
+    "⏰ Daily Job Hunter": {
+      "main": [
+        [
+          {
+            "node": "📋 Job Hunt Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📋 Job Hunt Config": {
+      "main": [
+        [
+          {
+            "node": "🔐 Validate RSS Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔀 Normalize & Merge Jobs": {
+      "main": [
+        [
+          {
+            "node": "🎯 Filter, Score & Select Top 20",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🎯 Filter, Score & Select Top 20": {
+      "main": [
+        [
+          {
+            "node": "✅ Any Jobs Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✅ Any Jobs Found?": {
+      "main": [
+        [
+          {
+            "node": "➿ Loop Over Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📧 No Jobs Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📄 Read Master Resume (.tex)": {
+      "main": [
+        [
+          {
+            "node": "📝 Extract Resume Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "➿ Loop Over Jobs": {
+      "main": [
+        [],
+        [
+          {
+            "node": "🤖 Build Tailoring Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Build Tailoring Prompt": {
+      "main": [
+        [
+          {
+            "node": "💡 Generate Tailored LaTeX (Groq)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "💡 Generate Tailored LaTeX (Groq)": {
+      "main": [
+        [
+          {
+            "node": "🔧 Parse & Validate AI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔧 Parse & Validate AI Response": {
+      "main": [
+        [
+          {
+            "node": "📦 Prepare PDF Compile Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔗 Attach Job Metadata to PDF": {
+      "main": [
+        [
+          {
+            "node": "✅ PDF Created?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✅ PDF Created?": {
+      "main": [
+        [
+          {
+            "node": "Preserve Upload Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "⚠️ Mark Compile Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "☁️ Upload PDF to Google Drive": {
+      "main": [
+        [
+          {
+            "node": "🔗 Merge Drive URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔗 Merge Drive URL": {
+      "main": [
+        [
+          {
+            "node": "📊 Build Sheet Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⚠️ Mark Compile Failed": {
+      "main": [
+        [
+          {
+            "node": "📊 Build Sheet Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 Build Sheet Row": {
+      "main": [
+        [
+          {
+            "node": "📈 Append to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📈 Append to Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "📊 Accumulate Run Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 Accumulate Run Stats": {
+      "main": [
+        [
+          {
+            "node": "🔁 All Jobs Done?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔁 All Jobs Done?": {
+      "main": [
+        [
+          {
+            "node": "✉️ Build Email Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "➿ Loop Over Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✉️ Build Email Summary": {
+      "main": [
+        [
+          {
+            "node": "📧 Send Daily Digest (Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📧 Send Daily Digest (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "✅ Run Complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📦 Prepare PDF Compile Payload": {
+      "main": [
+        [
+          {
+            "node": "🌐 Compile LaTeX to PDF (LaTeX.Online)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 Compile LaTeX to PDF (LaTeX.Online)": {
+      "main": [
+        [
+          {
+            "node": "🔗 Attach Job Metadata to PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preserve Upload Metadata": {
+      "main": [
+        [
+          {
+            "node": "☁️ Upload PDF to Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔐 Validate RSS Config": {
+      "main": [
+        [
+          {
+            "node": "✅ RSS Config Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✅ RSS Config Ready?": {
+      "main": [
+        [
+          {
+            "node": "📄 Read Master Resume (.tex)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "📰 RemoteOK Analyst RSS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "📰 Jobicy Analyst RSS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🏢 Fivetran Watchlist",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🏢 Airtable Watchlist",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🏢 Vercel Watchlist",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🏢 Sigma Watchlist",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🏢 Lattice Watchlist",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📧 RSS Config Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📰 RemoteOK Analyst RSS": {
+      "main": [
+        [
+          {
+            "node": "🏷️ Tag RemoteOK Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏷️ Tag RemoteOK Items": {
+      "main": [
+        [
+          {
+            "node": "🔀 Normalize & Merge Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📰 Jobicy Analyst RSS": {
+      "main": [
+        [
+          {
+            "node": "🏷️ Tag Jobicy Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏷️ Tag Jobicy Items": {
+      "main": [
+        [
+          {
+            "node": "🔀 Normalize & Merge Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏢 Fivetran Watchlist": {
+      "main": [
+        [
+          {
+            "node": "🏷️ Tag Fivetran Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏷️ Tag Fivetran Jobs": {
+      "main": [
+        [
+          {
+            "node": "🔀 Normalize & Merge Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏢 Airtable Watchlist": {
+      "main": [
+        [
+          {
+            "node": "🏷️ Tag Airtable Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏷️ Tag Airtable Jobs": {
+      "main": [
+        [
+          {
+            "node": "🔀 Normalize & Merge Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏢 Vercel Watchlist": {
+      "main": [
+        [
+          {
+            "node": "🏷️ Tag Vercel Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏷️ Tag Vercel Jobs": {
+      "main": [
+        [
+          {
+            "node": "🔀 Normalize & Merge Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏢 Sigma Watchlist": {
+      "main": [
+        [
+          {
+            "node": "🏷️ Tag Sigma Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏷️ Tag Sigma Jobs": {
+      "main": [
+        [
+          {
+            "node": "🔀 Normalize & Merge Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏢 Lattice Watchlist": {
+      "main": [
+        [
+          {
+            "node": "🏷️ Tag Lattice Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏷️ Tag Lattice Jobs": {
+      "main": [
+        [
+          {
+            "node": "🔀 Normalize & Merge Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

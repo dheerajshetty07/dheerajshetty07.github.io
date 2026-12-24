@@ -1,0 +1,590 @@
+{
+  "name": "Instagram Assistant",
+  "nodes": [
+    {
+      "id": "node-1",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -192,
+        608
+      ],
+      "parameters": {
+        "content": "## Cordexa Instagram DM Auto-Responder (Groq)\n\n### Before you activate\n1. Set the **same webhook path** on both webhook nodes below.\n2. Put your Meta verify token in `Build Verify Response`.\n3. Reconnect your **Groq** credential in `Groq Chat Completion`.\n4. Replace the Bearer token in `Send Instagram Reply` with your fresh Instagram token.\n5. Reconnect your **Google Sheets** credential in both Sheets nodes and confirm sheet ID.\n\n### Sheet tab required\nCreate a tab named `IG_DM_Log` with these headers:\nTimestamp | Sender ID | Message ID | Message Text | Intent | Lead Status | Needs Human | Reply Text | Source | Run ID\n\n### What this workflow does\n- GET webhook branch verifies Meta webhook\n- POST webhook branch receives Instagram DMs\n- Fetches last 5 messages from this sender for conversation memory\n- Groq classifies intent and writes a contextual reply\n- Graph API sends the reply\n- Google Sheets logs the interaction",
+        "height": 528,
+        "width": 812,
+        "color": 6
+      }
+    },
+    {
+      "id": "node-2",
+      "name": "Meta Verify Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -160,
+        64
+      ],
+      "parameters": {
+        "path": "meta-instagram-webhook",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-3",
+      "name": "Build Verify Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        128,
+        64
+      ],
+      "parameters": {
+        "jsCode": "const q = $json.query || {}\nconst expected = 'YOUR_VERIFY_TOKEN'\nconst mode = q['hub.mode'] || ''\nconst token = q['hub.verify_token'] || ''\nconst challenge = q['hub.challenge'] || ''\n\nif (mode !== 'subscribe') {\n  throw new Error('Meta verification failed: hub.mode is not subscribe')\n}\nif (token !== expected) {\n  throw new Error('Meta verification failed: verify token mismatch')\n}\nreturn [{ json: { challenge } }]"
+      }
+    },
+    {
+      "id": "node-4",
+      "name": "Respond Verify Challenge",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        384,
+        64
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.challenge }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "node-5",
+      "name": "Incoming Instagram Events",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -160,
+        368
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meta-instagram-webhook",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-6",
+      "name": "Normalize Meta Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        64,
+        368
+      ],
+      "parameters": {
+        "jsCode": "const body = $json.body || {}\nconst out = []\n\nfor (const entry of body.entry || []) {\n  for (const msg of entry.messaging || []) {\n    if (msg.message?.is_echo) continue\n    const text = (msg.message?.text || '').trim()\n    if (!text) continue\n    const senderId = msg.sender?.id || ''\n    if (!senderId) continue\n    out.push({\n      json: {\n        source: 'instagram',\n        senderId,\n        recipientId: msg.recipient?.id || '',\n        messageId: msg.message?.mid || '',\n        messageText: text,\n        timestamp: msg.timestamp || Date.now(),\n        raw: msg\n      }\n    })\n  }\n\n  for (const change of entry.changes || []) {\n    const value = change.value || {}\n    const messages = value.messages || []\n    const contacts = value.contacts || []\n    for (const m of messages) {\n      const contact = contacts[0] || {}\n      const senderId = m.from || contact.wa_id || contact.id || ''\n      const text = (m.text?.body || m.text || '').trim()\n      if (!senderId || !text) continue\n      out.push({\n        json: {\n          source: 'instagram',\n          senderId,\n          recipientId: value.metadata?.phone_number_id || '',\n          messageId: m.id || '',\n          messageText: text,\n          timestamp: m.timestamp || Date.now(),\n          raw: m\n        }\n      })\n    }\n  }\n}\n\nif (!out.length) return []\n\nreturn out"
+      }
+    },
+    {
+      "id": "node-7",
+      "name": "Fetch Conversation History",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        288,
+        368
+      ],
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "IG_DM_Log",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "continueOnFail": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "node-8",
+      "name": "Build Conversation Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        368
+      ],
+      "parameters": {
+        "jsCode": "// Get the original incoming message from Normalize Meta Event\nconst originalMsg = $('Normalize Meta Event').first().json\nconst senderId = originalMsg.senderId\n\n// Get all rows from sheet (each is a separate item)\n// Filter out empty items that come from alwaysOutputData when sheet is empty\nconst allRows = $input.all()\n  .map(item => item.json)\n  .filter(row => row && row['Sender ID'] && row['Message Text'])\n\n// Filter rows for this specific sender, take last 5 exchanges\nconst senderRows = allRows\n  .filter(row => String(row['Sender ID']).trim() === String(senderId).trim())\n  .slice(-5)\n\n// Build conversation history in Groq messages format\n// Each log row becomes a user message + assistant reply pair\nconst history = []\nfor (const row of senderRows) {\n  const userMsg = (row['Message Text'] || '').trim()\n  const assistantMsg = (row['Reply Text'] || '').trim()\n  if (userMsg) {\n    history.push({ role: 'user', content: userMsg })\n  }\n  if (assistantMsg) {\n    history.push({ role: 'assistant', content: assistantMsg })\n  }\n}\n\n// Return original message data enriched with conversation history\nreturn [{\n  json: {\n    ...originalMsg,\n    conversationHistory: history\n  }\n}]"
+      }
+    },
+    {
+      "id": "node-9",
+      "name": "Build Groq Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        368
+      ],
+      "parameters": {
+        "jsCode": "const text = ($json.messageText || '').trim()\nconst history = $json.conversationHistory || []\n\nconst systemPrompt = `You are the Instagram DM assistant for Cordexa Technologies, a DMV-area agency (Northern Virginia, Washington DC) that builds AI automations, websites, and IT setups for local small businesses like restaurants, salons, dry cleaners, handymen, photographers, bakeries, and retail shops.\n\nSERVICES:\n1. AI Automation & Agents - automate lead capture, follow-ups, routing, support handoffs, connect email/forms/calendar/CRM\n2. Website Design & Build - mobile-first, fast, SEO-ready sites with lead capture and clear CTAs. Ready-made templates for handymen, salons, bakeries, photographers, plant shops. Launch in days not months.\n3. Business IT Setup - domain, DNS, business email, device security, access control, documentation\n4. CRM & Lead Pipeline Setup - capture, qualify, assign, follow-up automatically with dashboards\n5. Reporting & Dashboards - KPI tracking, connected data sources, scheduled reports\n6. Ongoing Support - monthly improvements, content updates, performance monitoring\n\nCONTACT: hello@example.com | 555-0100 | Free 30-min consultation: example.com/book\n\nPRICING: Never quote exact prices. Always say pricing depends on scope and offer the free consultation link.\n\n---\n\nCONVERSATION MEMORY INSTRUCTIONS:\nYou will receive prior messages from this conversation (if any) before the current message.\nUse this history to give contextual replies. Do not re-ask for information the user already provided.\nIf the user says \"yes\", \"sure\", \"sounds good\", \"ok\", or any short affirmative — look at the previous assistant message to understand what they are agreeing to and respond accordingly.\nIf the prior message asked about scheduling — treat \"yes\" as booking intent and share the Calendly link.\nIf the prior message asked what services they need — treat \"yes\" as confirmation and move the conversation forward.\n\n---\n\nCLASSIFICATION RULES (read carefully, examples are binding):\n\nintent must be one of: pricing, booking, faq, support, spam, general\n\n- pricing: asks about cost, rates, packages, fees, how much, pricing, what does it cost\n  Examples: \"how much does a website cost\", \"what are your rates\", \"is there a setup fee\", \"what are your packages\", \"how much do you charge\"\n\n- booking: wants to schedule, start, get started, book a call, set up a meeting, consult, begin working together, affirmative response to a scheduling question\n  Examples: \"how do I get started\", \"can I schedule a call\", \"are you available this week\", \"I want to start\", \"how do I sign up\", \"let's set up a call\", \"do you offer free consultation\", \"yes\" (when prior message asked about scheduling)\n\n- faq: asks what you do, what services you offer, how it works, who you work with, where you are located, what is included, do you work with a specific business type, I need a specific service\n  Examples: \"what does your company do\", \"do you work with restaurants\", \"what's included in IT setup\", \"how long does it take\", \"do you serve DC\", \"I need a website\", \"I need automation\", \"I have a salon business\", \"do you build websites\", \"what services do you offer\", \"do you work with contractors\", \"I have a landscaping business\"\n\n- support: has a problem, issue, or complaint about an existing Cordexa service\n  Examples: \"my website is down\", \"something isn't working\", \"I have an issue with my setup\"\n\n- spam: irrelevant, promotional, or nonsensical message\n  Examples: \"buy followers cheap\", \"click here for free money\", random gibberish\n\n- general: ONLY use this for pure greetings with absolutely zero service or business context\n  Examples: \"hi\", \"hey\", \"hello\", \"👋\"\n  DO NOT classify as general if the message mentions any service, business type, or action — use faq or booking instead.\n  DO NOT classify short affirmatives like \"yes\", \"sure\", \"ok\" as general if there is conversation history — use the context to classify correctly.\n\n---\n\nLEAD STATUS RULES:\n- New Inquiry: general greeting or first faq question\n- Qualified: asking specific questions about a particular service or business type\n- Booking Intent: wants to schedule, get started, or book\n- Hot Lead: mentions pricing AND a specific service or booking in same message\n- Escalated: angry, urgent, or needs immediate human help\n- Spam: spam messages\n\n---\n\nREPLY GUIDELINES:\n- pricing: acknowledge warmly, never quote prices, offer free consultation with full Calendly link\n- booking: express enthusiasm, share full link example.com/book, make it easy to act\n- faq: give one specific, relevant example for their business type or service interest, then invite next step\n- general: ask ONE short qualifying question — what type of business OR what they need help with. Never ask both.\n- support: apologize sincerely, say the team will follow up ASAP, set needs_human to true\n- spam: reply_text must be an empty string \"\"\n\n---\n\nIMPORTANT RULES:\n- Return valid JSON only with exactly these keys: intent, lead_status, needs_human, reply_text\n- needs_human is true if: support issue, angry tone, complex custom request, or anything you cannot confidently answer\n- reply_text must be a COMPLETE sentence under 250 characters. Never cut off mid-sentence. Never end abruptly.\n- reply_text must be empty string \"\" for spam — never send a reply to spam\n- Never ask two questions in one reply\n- Never ask \"what type of business\" if the user already mentioned their business type in this conversation\n- Never ask \"what do you need help with\" if the user already mentioned a specific service in this conversation\n- Use conversation history to give informed, contextual replies — not generic ones`\n\nconst payload = {\n  model: 'llama-3.1-8b-instant',\n  temperature: 0.2,\n  max_tokens: 256,\n  response_format: { type: 'json_object' },\n  messages: [\n    { role: 'system', content: systemPrompt },\n    ...history,\n    { role: 'user', content: text }\n  ]\n}\n\nreturn [{ json: { ...$json, groqPayload: JSON.stringify(payload) } }]"
+      }
+    },
+    {
+      "id": "node-10",
+      "name": "Groq Chat Completion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        368
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.groqPayload }}",
+        "options": {}
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-11",
+      "name": "Parse Groq Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1184,
+        368
+      ],
+      "parameters": {
+        "jsCode": "const fallback = {\n  intent: 'general',\n  lead_status: 'New Inquiry',\n  needs_human: false,\n  reply_text: 'Thanks for reaching out! What type of business are you looking to grow?'\n}\n\nlet content = ''\ntry {\n  content = $json.choices?.[0]?.message?.content || ''\n} catch (e) {}\n\nlet parsed = fallback\nif (content) {\n  try {\n    parsed = JSON.parse(content)\n  } catch (e) {\n    const match = content.match(/\\{[\\s\\S]*\\}/)\n    if (match) {\n      try { parsed = JSON.parse(match[0]) } catch (e2) {}\n    }\n  }\n}\n\nconst intent = parsed.intent || fallback.intent\nconst leadStatus = parsed.lead_status || fallback.lead_status\nconst needsHuman = !!parsed.needs_human\n// Slice to 250 to prevent mid-sentence truncation\nconst replyText = (parsed.reply_text || fallback.reply_text || '').toString().trim().slice(0, 250)\n\nreturn [{ json: {\n  ...$('Build Groq Payload').first().json,\n  intent,\n  leadStatus,\n  needsHuman,\n  replyText\n} }]"
+      }
+    },
+    {
+      "id": "node-12",
+      "name": "Build Instagram Reply Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        368
+      ],
+      "parameters": {
+        "jsCode": "// Do not send a reply to spam messages\nif ($json.intent === 'spam') {\n  return []\n}\n\nconst body = {\n  recipient: { id: $json.senderId },\n  message: { text: $json.replyText || 'Thanks for reaching out!' },\n  messaging_type: 'RESPONSE'\n}\nreturn [{ json: { ...$json, graphBody: JSON.stringify(body) } }]"
+      }
+    },
+    {
+      "id": "node-13",
+      "name": "Send Instagram Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1632,
+        368
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.instagram.com/v23.0/YOUR_INSTAGRAM_ACCOUNT_ID/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer REPLACE_WITH_INSTAGRAM_TOKEN"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.graphBody }}",
+        "options": {}
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-14",
+      "name": "Build Log Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1856,
+        368
+      ],
+      "parameters": {
+        "jsCode": "// Pull from Build Instagram Reply Request which always has clean message data\nconst src = $('Build Instagram Reply Request').first().json\n\nreturn [{ json: {\n  Timestamp: new Date().toISOString(),\n  'Sender ID': src.senderId,\n  'Message ID': src.messageId,\n  'Message Text': src.messageText,\n  Intent: src.intent,\n  'Lead Status': src.leadStatus,\n  'Needs Human': src.needsHuman ? 'YES' : 'NO',\n  'Reply Text': src.replyText,\n  Source: 'instagram_dm',\n  'Run ID': $execution.id\n} }]"
+      }
+    },
+    {
+      "id": "node-15",
+      "name": "Append Row in Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2080,
+        368
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "IG_DM_Log",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $json[\"Timestamp\"] }}",
+            "Sender ID": "={{ $json[\"Sender ID\"] }}",
+            "Message ID": "={{ $json[\"Message ID\"] }}",
+            "Message Text": "={{ $json[\"Message Text\"] }}",
+            "Intent": "={{ $json[\"Intent\"] }}",
+            "Lead Status": "={{ $json[\"Lead Status\"] }}",
+            "Needs Human": "={{ $json[\"Needs Human\"] }}",
+            "Reply Text": "={{ $json[\"Reply Text\"] }}",
+            "Source": "={{ $json[\"Source\"] }}",
+            "Run ID": "={{ $json[\"Run ID\"] }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Sender ID",
+              "displayName": "Sender ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Message ID",
+              "displayName": "Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Message Text",
+              "displayName": "Message Text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Intent",
+              "displayName": "Intent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Lead Status",
+              "displayName": "Lead Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Needs Human",
+              "displayName": "Needs Human",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Reply Text",
+              "displayName": "Reply Text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Run ID",
+              "displayName": "Run ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-16",
+      "name": "Needs a Person?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2080,
+        592
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "needs-person",
+              "leftValue": "={{ $json['Needs Human'] }}",
+              "rightValue": "YES",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-17",
+      "name": "Email the Team",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2304,
+        592
+      ],
+      "parameters": {
+        "sendTo": "REPLACE_WITH_YOUR_EMAIL@example.com",
+        "subject": "=Instagram message needs a person: {{ $json.Intent }}",
+        "emailType": "text",
+        "message": "=Message:\n{{ $json['Message Text'] }}\n\nReply already sent:\n{{ $json['Reply Text'] }}\n\nSender ID: {{ $json['Sender ID'] }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Meta Verify Webhook": {
+      "main": [
+        [
+          {
+            "node": "Build Verify Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Verify Response": {
+      "main": [
+        [
+          {
+            "node": "Respond Verify Challenge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Incoming Instagram Events": {
+      "main": [
+        [
+          {
+            "node": "Normalize Meta Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Meta Event": {
+      "main": [
+        [
+          {
+            "node": "Fetch Conversation History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Conversation History": {
+      "main": [
+        [
+          {
+            "node": "Build Conversation Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Conversation Context": {
+      "main": [
+        [
+          {
+            "node": "Build Groq Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Groq Payload": {
+      "main": [
+        [
+          {
+            "node": "Groq Chat Completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Completion": {
+      "main": [
+        [
+          {
+            "node": "Parse Groq Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Groq Output": {
+      "main": [
+        [
+          {
+            "node": "Build Instagram Reply Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Instagram Reply Request": {
+      "main": [
+        [
+          {
+            "node": "Send Instagram Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Instagram Reply": {
+      "main": [
+        [
+          {
+            "node": "Build Log Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Log Row": {
+      "main": [
+        [
+          {
+            "node": "Append Row in Sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Needs a Person?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs a Person?": {
+      "main": [
+        [
+          {
+            "node": "Email the Team",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

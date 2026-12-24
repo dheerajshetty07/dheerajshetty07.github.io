@@ -1,0 +1,931 @@
+{
+  "name": "Extract Text From Anything",
+  "nodes": [
+    {
+      "id": "node-1",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1550,
+        -420
+      ],
+      "parameters": {
+        "content": "# Extract Text From Anything\n\nTurn Telegram into a universal intake bot for PDFs, images, Google Docs, text files, CSV files, and raw messages. The workflow extracts text, structures it with NVIDIA NIM, logs every result to Google Sheets, and sends a plain-text reply back to Telegram.\n\nBuilt by Cordexa Technologies\nhttps://example.com\nhello@example.com",
+        "height": 280,
+        "width": 380,
+        "color": "#133FA4"
+      }
+    },
+    {
+      "id": "node-2",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1340,
+        60
+      ],
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {
+          "download": true
+        }
+      }
+    },
+    {
+      "id": "node-3",
+      "name": "Normalize Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1060,
+        60
+      ],
+      "parameters": {
+        "jsCode": "const message = $json.message || {};\nconst binaryKeys = $binary ? Object.keys($binary) : [];\nconst binaryKey = binaryKeys.length ? binaryKeys[0] : '';\nconst binary = binaryKey ? $binary[binaryKey] : null;\n\nconst rawText = (message.text || message.caption || '').trim();\nconst chatId = message.chat?.id || message.from?.id || '';\nconst messageId = message.message_id || '';\n\nlet mimeType = binary?.mimeType || message.document?.mime_type || '';\nlet fileName = binary?.fileName || message.document?.file_name || '';\n\nif (!mimeType && message.photo) {\n  mimeType = 'image/jpeg';\n  fileName = fileName || 'telegram-photo.jpg';\n}\nif (!fileName) {\n  fileName = 'telegram-input';\n}\n\nconst docMatch = rawText.match(/https:\\/\\/docs\\.google\\.com\\/document\\/d\\/([a-zA-Z0-9_-]+)/);\nconst googleDocUrl = docMatch ? docMatch[0] : '';\nconst googleDocId = docMatch ? docMatch[1] : '';\nconst isCommand = rawText.startsWith('/');\n\nlet route = 'unsupported';\n\nif (isCommand && !binary && !googleDocUrl) {\n  route = 'unsupported';\n} else if (googleDocUrl) {\n  route = 'google_doc';\n} else if (mimeType === 'application/pdf') {\n  route = 'pdf';\n} else if (mimeType.startsWith('image/')) {\n  route = 'image';\n} else if (mimeType === 'text/csv' || fileName.toLowerCase().endsWith('.csv')) {\n  route = 'csv';\n} else if (mimeType.startsWith('text/')) {\n  route = 'text_file';\n} else if (rawText && !binary) {\n  route = 'raw_text';\n}\n\nreturn [{\n  json: {\n    route,\n    rawText,\n    chatId,\n    messageId,\n    mimeType,\n    fileName,\n    binaryKey,\n    googleDocUrl,\n    googleDocId,\n    runId: $execution.id\n  },\n  binary: $binary\n}];"
+      }
+    },
+    {
+      "id": "node-4",
+      "name": "Route Input",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 2,
+      "position": [
+        -820,
+        60
+      ],
+      "parameters": {
+        "rules": {
+          "rules": [
+            {
+              "value2": "pdf",
+              "outputKey": "pdf"
+            },
+            {
+              "value2": "image",
+              "outputKey": "image"
+            },
+            {
+              "value2": "google_doc",
+              "outputKey": "google_doc"
+            },
+            {
+              "value2": "text_file",
+              "outputKey": "text_file"
+            },
+            {
+              "value2": "csv",
+              "outputKey": "csv"
+            },
+            {
+              "value2": "raw_text",
+              "outputKey": "raw_text"
+            },
+            {
+              "value2": "unsupported",
+              "outputKey": "unsupported"
+            }
+          ]
+        },
+        "value1": "={{ $json.route }}",
+        "dataType": "string"
+      }
+    },
+    {
+      "id": "node-5",
+      "name": "Extract from PDF",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -140
+      ],
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-6",
+      "name": "Normalize PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        -140
+      ],
+      "parameters": {
+        "jsCode": "function pickLongestString(value) {\n  let best = '';\n  const visit = (v) => {\n    if (typeof v === 'string') {\n      if (v.length > best.length) best = v;\n      return;\n    }\n    if (Array.isArray(v)) {\n      for (const item of v) visit(item);\n      return;\n    }\n    if (v && typeof v === 'object') {\n      for (const key of Object.keys(v)) visit(v[key]);\n    }\n  };\n  visit(value);\n  return best;\n}const content = pickLongestString($input.first().json) || JSON.stringify($input.first().json);\nreturn [{\n  json: {\n    content,\n    fileType: 'pdf',\n    fileName: $('Normalize Input').first().json.fileName,\n    chatId: $('Normalize Input').first().json.chatId,\n    messageId: $('Normalize Input').first().json.messageId,\n    sourceType: 'telegram_pdf',\n    runId: $('Normalize Input').first().json.runId\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-7",
+      "name": "Prepare Image Data URL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        20
+      ],
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst binaryKey = $('Normalize Input').first().json.binaryKey || Object.keys(item.binary || {})[0] || 'data';\n\nif (!binaryKey || !item.binary || !item.binary[binaryKey]) {\n  throw new Error('No binary image found on the input item.');\n}\n\nconst bin = item.binary[binaryKey];\nconst mimeType = (bin.mimeType || 'image/jpeg').toLowerCase();\n\nconst buffer = await this.helpers.getBinaryDataBuffer(0, binaryKey);\nconst base64 = Buffer.from(buffer).toString('base64');\n\nif (!base64) {\n  throw new Error('Could not convert input image to base64.');\n}\n\nconst dataUrl = `data:${mimeType};base64,${base64}`;\n\nreturn [{\n  json: {\n    imageDataUrl: dataUrl,\n    fileType: 'image',\n    fileName: $('Normalize Input').first().json.fileName,\n    chatId: $('Normalize Input').first().json.chatId,\n    messageId: $('Normalize Input').first().json.messageId,\n    sourceType: 'telegram_image',\n    runId: $('Normalize Input').first().json.runId\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-8",
+      "name": "Build Image Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        20
+      ],
+      "parameters": {
+        "jsCode": "const payload = {\n  model: 'meta/llama-3.2-11b-vision-instruct',\n  messages: [\n    {\n      role: 'system',\n      content: 'You are an OCR extraction assistant. Extract all readable text from the image exactly as written. Return plain text only. No markdown, no bullets, no commentary, no labels, no JSON.'\n    },\n    {\n      role: 'user',\n      content: [\n        {\n          type: 'text',\n          text: 'Extract all readable text from this image exactly as written. Preserve line breaks when possible. If no readable text is visible, return exactly: NO_TEXT_EXTRACTED'\n        },\n        {\n          type: 'image_url',\n          image_url: {\n            url: $json.imageDataUrl\n          }\n        }\n      ]\n    }\n  ],\n  temperature: 0,\n  top_p: 1,\n  max_tokens: 1800,\n  stream: false\n};\n\nreturn [{\n  json: {\n    nimPayload: JSON.stringify(payload),\n    fileType: $json.fileType,\n    fileName: $json.fileName,\n    chatId: $json.chatId,\n    messageId: $json.messageId,\n    sourceType: $json.sourceType,\n    runId: $json.runId\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-9",
+      "name": "Analyze Image with NVIDIA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -60,
+        20
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.nimPayload }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-10",
+      "name": "Normalize Image",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        180,
+        20
+      ],
+      "parameters": {
+        "jsCode": "const rawContent = $json.choices?.[0]?.message?.content;\n\nlet text = '';\n\nif (typeof rawContent === 'string') {\n  text = rawContent;\n} else if (Array.isArray(rawContent)) {\n  text = rawContent\n    .map(part => {\n      if (typeof part === 'string') return part;\n      if (part?.type === 'text' && typeof part.text === 'string') return part.text;\n      return '';\n    })\n    .filter(Boolean)\n    .join('\\n');\n}\n\ntext = (text || '')\n  .replace(/```[\\s\\S]*?```/g, '')\n  .trim();\n\nif (!text || text === 'NO_TEXT_EXTRACTED') {\n  text = 'No text extracted';\n}\n\nreturn [{\n  json: {\n    content: text,\n    fileType: $('Build Image Payload').first().json.fileType,\n    fileName: $('Build Image Payload').first().json.fileName,\n    chatId: $('Build Image Payload').first().json.chatId,\n    messageId: $('Build Image Payload').first().json.messageId,\n    sourceType: $('Build Image Payload').first().json.sourceType,\n    runId: $('Build Image Payload').first().json.runId\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-11",
+      "name": "Get Google Doc",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        180
+      ],
+      "parameters": {
+        "operation": "get",
+        "documentURL": "={{ $('Normalize Input').first().json.googleDocId }}"
+      }
+    },
+    {
+      "id": "node-12",
+      "name": "Normalize Google Doc",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        180
+      ],
+      "parameters": {
+        "jsCode": "function pickLongestString(value) {\n  let best = '';\n  const visit = (v) => {\n    if (typeof v === 'string') {\n      if (v.length > best.length) best = v;\n      return;\n    }\n    if (Array.isArray(v)) {\n      for (const item of v) visit(item);\n      return;\n    }\n    if (v && typeof v === 'object') {\n      for (const key of Object.keys(v)) visit(v[key]);\n    }\n  };\n  visit(value);\n  return best;\n}const content = pickLongestString($input.first().json) || JSON.stringify($input.first().json);\nreturn [{\n  json: {\n    content,\n    fileType: 'google_doc',\n    fileName: 'Google Doc',\n    chatId: $('Normalize Input').first().json.chatId,\n    messageId: $('Normalize Input').first().json.messageId,\n    sourceType: 'google_doc_link',\n    runId: $('Normalize Input').first().json.runId\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-13",
+      "name": "Extract from Text File",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        340
+      ],
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-14",
+      "name": "Normalize Text File",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        340
+      ],
+      "parameters": {
+        "jsCode": "function pickLongestString(value) {\n  let best = '';\n  const visit = (v) => {\n    if (typeof v === 'string') {\n      if (v.length > best.length) best = v;\n      return;\n    }\n    if (Array.isArray(v)) {\n      for (const item of v) visit(item);\n      return;\n    }\n    if (v && typeof v === 'object') {\n      for (const key of Object.keys(v)) visit(v[key]);\n    }\n  };\n  visit(value);\n  return best;\n}const content = pickLongestString($input.first().json) || JSON.stringify($input.first().json);\nreturn [{\n  json: {\n    content,\n    fileType: 'text_file',\n    fileName: $('Normalize Input').first().json.fileName,\n    chatId: $('Normalize Input').first().json.chatId,\n    messageId: $('Normalize Input').first().json.messageId,\n    sourceType: 'telegram_text_file',\n    runId: $('Normalize Input').first().json.runId\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-15",
+      "name": "Extract from CSV",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        500
+      ],
+      "parameters": {
+        "operation": "csv",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-16",
+      "name": "Normalize CSV",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        500
+      ],
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(item => item.json);\nconst content = JSON.stringify(rows, null, 2);\nreturn [{\n  json: {\n    content,\n    fileType: 'csv',\n    fileName: $('Normalize Input').first().json.fileName,\n    chatId: $('Normalize Input').first().json.chatId,\n    messageId: $('Normalize Input').first().json.messageId,\n    sourceType: 'telegram_csv',\n    runId: $('Normalize Input').first().json.runId\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-17",
+      "name": "Normalize Raw Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        660
+      ],
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    content: $('Normalize Input').first().json.rawText,\n    fileType: 'raw_text',\n    fileName: 'telegram-message',\n    chatId: $('Normalize Input').first().json.chatId,\n    messageId: $('Normalize Input').first().json.messageId,\n    sourceType: 'telegram_text',\n    runId: $('Normalize Input').first().json.runId\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-18",
+      "name": "Send Unsupported Message",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -560,
+        840
+      ],
+      "parameters": {
+        "chatId": "={{ $('Normalize Input').first().json.chatId }}",
+        "text": "=Unsupported input.\n\nSend me a PDF, image, text file, CSV, or a Google Docs link.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "node-19",
+      "name": "Build Structuring Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst rawContent = (input.content || '').toString().trim();\nconst trimmedContent = rawContent.slice(0, 12000);\n\nconst schema = {\n  type: \"object\",\n  properties: {\n    title: { type: \"string\" },\n    summary: { type: \"string\" },\n    category: { type: \"string\" },\n    language: { type: \"string\" },\n    key_points: {\n      type: \"array\",\n      items: { type: \"string\" }\n    },\n    confidence_notes: { type: \"string\" }\n  },\n  required: [\"title\", \"summary\", \"category\", \"language\", \"key_points\", \"confidence_notes\"]\n};\n\nconst system = [\n  'You are a document extraction and structuring assistant.',\n  'Structure the already extracted text.',\n  'Return only the schema fields.',\n  'No reasoning.',\n  'No commentary.',\n  'No <think> tags.',\n  'No markdown fences.',\n  'Do not hallucinate missing facts.',\n  'If unknown, use empty string or empty array.'\n].join('\\n');\n\nconst user = [\n  `Source type: ${input.fileType}`,\n  `File name: ${input.fileName}`,\n  '',\n  'Text to structure:',\n  trimmedContent\n].join('\\n');\n\nconst payload = {\n  model: 'nvidia/llama-3.3-nemotron-super-49b-v1.5',\n  messages: [\n    { role: 'system', content: system },\n    { role: 'user', content: user }\n  ],\n  temperature: 0,\n  top_p: 1,\n  max_tokens: 600,\n  stream: false,\n  guided_json: schema\n};\n\nreturn [{\n  json: {\n    nimPayload: JSON.stringify(payload),\n    originalContent: rawContent,\n    fileType: input.fileType,\n    fileName: input.fileName,\n    chatId: input.chatId,\n    messageId: input.messageId,\n    sourceType: input.sourceType,\n    runId: input.runId\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-20",
+      "name": "Structure Output with NVIDIA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        820,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.nimPayload }}",
+        "options": {}
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-21",
+      "name": "Parse Structured Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        180
+      ],
+      "parameters": {
+        "jsCode": "function safeParse(text) {\n  if (!text) return null;\n  try {\n    return JSON.parse(text);\n  } catch (e) {}\n  const match = text.match(/\\{[\\s\\S]*\\}/);\n  if (match) {\n    try {\n      return JSON.parse(match[0]);\n    } catch (e) {}\n  }\n  return null;\n}\n\nconst raw = $json.choices?.[0]?.message?.content?.trim() || '';\nconst cleanedRaw = raw.replace(/<think>[\\s\\S]*?<\\/think>/g, '').trim();\nconst parsed = safeParse(cleanedRaw) || {};\nconst original = $('Build Structuring Payload').first().json.originalContent || '';\n\nreturn [{\n  json: {\n    title: parsed.title || $('Build Structuring Payload').first().json.fileName || 'Untitled',\n    summary: parsed.summary || original.slice(0, 300),\n    category: parsed.category || '',\n    language: parsed.language || '',\n    key_points: Array.isArray(parsed.key_points) ? parsed.key_points : [],\n    confidence_notes: parsed.confidence_notes || '',\n    extracted_text: original,\n    sourceType: $('Build Structuring Payload').first().json.sourceType,\n    fileType: $('Build Structuring Payload').first().json.fileType,\n    fileName: $('Build Structuring Payload').first().json.fileName,\n    chatId: $('Build Structuring Payload').first().json.chatId,\n    messageId: $('Build Structuring Payload').first().json.messageId,\n    runId: $('Build Structuring Payload').first().json.runId\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-22",
+      "name": "Append Row in Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1340,
+        80
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Extract_Log",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ new Date().toISOString() }}",
+            "Source Type": "={{ $json.sourceType }}",
+            "File Type": "={{ $json.fileType }}",
+            "File Name": "={{ $json.fileName }}",
+            "Title": "={{ $json.title }}",
+            "Summary": "={{ $json.summary }}",
+            "Category": "={{ $json.category }}",
+            "Language": "={{ $json.language }}",
+            "Key Points": "={{ ($json.key_points || []).join(' | ') }}",
+            "Confidence Notes": "={{ $json.confidence_notes }}",
+            "Extracted Text": "={{ $json.extracted_text }}",
+            "Run ID": "={{ $json.runId }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Source Type",
+              "displayName": "Source Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "File Type",
+              "displayName": "File Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "File Name",
+              "displayName": "File Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Title",
+              "displayName": "Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Summary",
+              "displayName": "Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Language",
+              "displayName": "Language",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Key Points",
+              "displayName": "Key Points",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Confidence Notes",
+              "displayName": "Confidence Notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Extracted Text",
+              "displayName": "Extracted Text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Run ID",
+              "displayName": "Run ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-23",
+      "name": "Build Telegram Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        280
+      ],
+      "parameters": {
+        "jsCode": "const keyPoints = ($json.key_points || [])\n  .slice(0, 5)\n  .map((p, i) => `${i + 1}. ${p}`)\n  .join('\\n');\n\nconst summary = ($json.summary || '').slice(0, 800);\nconst preview = ($json.extracted_text || '').slice(0, 700);\n\nlet text = [\n  'EXTRACTION COMPLETE',\n  '',\n  `Title: ${$json.title || ''}`,\n  `Category: ${$json.category || ''}`,\n  `Language: ${$json.language || ''}`,\n  '',\n  'Summary:',\n  summary || '(empty)',\n  '',\n  keyPoints ? 'Key Points:\\n' + keyPoints + '\\n' : '',\n  'Extracted Text Preview:',\n  preview || '(empty)',\n].filter(Boolean).join('\\n');\n\nif (text.length > 3500) {\n  text = text.slice(0, 3490) + '\\n…';\n}\n\nreturn [{\n  json: {\n    replyText: text,\n    chatId: $json.chatId,\n    messageId: $json.messageId\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-24",
+      "name": "Send Reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1600,
+        280
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.replyText }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "node-25",
+      "name": "Step 1 — Supported Inputs",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1120,
+        -420
+      ],
+      "parameters": {
+        "content": "## Step 1 — Supported Inputs\n\nSend the bot one item at a time while testing:\n\n- PDF with selectable text\n- Image or receipt photo\n- Google Docs link\n- TXT file\n- CSV file\n- Raw text message\n\nNot supported as-is: DOCX uploads. Convert DOCX to PDF, TXT, or Google Docs first.",
+        "height": 280,
+        "width": 370,
+        "color": "#0A8C08"
+      }
+    },
+    {
+      "id": "node-26",
+      "name": "Step 2 — NVIDIA NIM Credential",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -700,
+        -420
+      ],
+      "parameters": {
+        "content": "## Step 2 — NVIDIA NIM Credential\n\nCreate one HTTP Header Auth credential:\n\n- Header name: Authorization\n- Header value: Bearer YOUR_API_KEY\n\nUse the same credential in both NVIDIA HTTP Request nodes:\n\n- Analyze Image with NVIDIA\n- Structure Output with NVIDIA\n\nGet your free API key at:\nhttps://build.nvidia.com",
+        "height": 280,
+        "width": 360,
+        "color": "#0B3A82"
+      }
+    },
+    {
+      "id": "node-27",
+      "name": "Step 3 — Telegram Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -300,
+        -420
+      ],
+      "parameters": {
+        "content": "## Step 3 — Telegram Setup\n\n1. Create a bot with @BotFather\n2. Connect the Telegram credential in n8n\n3. Turn on file downloads in Telegram Trigger\n4. Message the bot from the account you want to test with\n\nThis template replies to the same Telegram chat that sent the file or message.",
+        "height": 260,
+        "width": 360,
+        "color": "#0B3A82"
+      }
+    },
+    {
+      "id": "node-28",
+      "name": "Step 4 — Google Sheets Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        -220
+      ],
+      "parameters": {
+        "content": "## Step 4 — Google Sheets Setup\n\nCreate a Google Sheet with one tab named:\n\n`Extract_Log`\n\nRequired columns in row 1:\nTimestamp | Source Type | File Type | File Name | Title | Summary | Category | Language | Key Points | Confidence Notes | Extracted Text | Run ID\n\nReplace:\n`REPLACE_WITH_GOOGLE_SHEET_ID`\nin Append Row in Sheet.",
+        "height": 300,
+        "width": 390,
+        "color": "#0A8C08"
+      }
+    },
+    {
+      "id": "node-29",
+      "name": "Step 5 — Google Docs Access",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -740,
+        760
+      ],
+      "parameters": {
+        "content": "## Step 5 — Google Docs Access\n\nThe Google Docs path expects a real Google Docs URL in the Telegram message.\n\nImportant:\n- The Google Docs credential must have access to the document\n- The workflow reads the extracted document ID, then fetches the doc contents\n- Use a Google Docs link, not a DOCX upload, for this branch",
+        "height": 260,
+        "width": 360,
+        "color": "#5F3B00"
+      }
+    },
+    {
+      "id": "node-30",
+      "name": "Step 6 — Testing and Activation",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        420
+      ],
+      "parameters": {
+        "content": "## Step 6 — Testing and Activation\n\nTest in this order:\n1. PDF\n2. Raw text\n3. TXT\n4. CSV\n5. Image\n6. Google Docs link\n\nTips:\n- Send one item at a time\n- Keep Telegram replies plain text\n- Long files are still logged, but only the first part of the text is sent to the structuring model\n- Activate the workflow only after every branch works end to end",
+        "height": 280,
+        "width": 390,
+        "color": "#4A4A4A"
+      }
+    },
+    {
+      "id": "node-31",
+      "name": "Edit Reply and Prompt",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        760,
+        -220
+      ],
+      "parameters": {
+        "content": "## Edit Reply and Prompt\n\nSafe customizations:\n- Build Telegram Reply: change the user-facing reply wording\n- Send Unsupported Message: change the fallback message\n- Build Structuring Payload: change the JSON schema prompt or output style\n\nNo major rewiring is needed for wording changes.",
+        "height": 240,
+        "width": 360,
+        "color": "#5A5A5A"
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Input": {
+      "main": [
+        [
+          {
+            "node": "Route Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Input": {
+      "main": [
+        [
+          {
+            "node": "Extract from PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Image Data URL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Google Doc",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract from Text File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract from CSV",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Raw Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Unsupported Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from PDF": {
+      "main": [
+        [
+          {
+            "node": "Normalize PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Image Data URL": {
+      "main": [
+        [
+          {
+            "node": "Build Image Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Image Payload": {
+      "main": [
+        [
+          {
+            "node": "Analyze Image with NVIDIA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Image with NVIDIA": {
+      "main": [
+        [
+          {
+            "node": "Normalize Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Google Doc": {
+      "main": [
+        [
+          {
+            "node": "Normalize Google Doc",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from Text File": {
+      "main": [
+        [
+          {
+            "node": "Normalize Text File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from CSV": {
+      "main": [
+        [
+          {
+            "node": "Normalize CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize PDF": {
+      "main": [
+        [
+          {
+            "node": "Build Structuring Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Image": {
+      "main": [
+        [
+          {
+            "node": "Build Structuring Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Google Doc": {
+      "main": [
+        [
+          {
+            "node": "Build Structuring Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Text File": {
+      "main": [
+        [
+          {
+            "node": "Build Structuring Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize CSV": {
+      "main": [
+        [
+          {
+            "node": "Build Structuring Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Raw Text": {
+      "main": [
+        [
+          {
+            "node": "Build Structuring Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Structuring Payload": {
+      "main": [
+        [
+          {
+            "node": "Structure Output with NVIDIA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structure Output with NVIDIA": {
+      "main": [
+        [
+          {
+            "node": "Parse Structured Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Structured Output": {
+      "main": [
+        [
+          {
+            "node": "Append Row in Sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Telegram Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Telegram Reply": {
+      "main": [
+        [
+          {
+            "node": "Send Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

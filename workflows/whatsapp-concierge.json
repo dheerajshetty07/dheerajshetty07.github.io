@@ -1,0 +1,1224 @@
+{
+  "name": "Cordexa WhatsApp Concierge v1",
+  "nodes": [
+    {
+      "id": "node-1",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1808,
+        864
+      ],
+      "parameters": {
+        "content": "## Cordexa WhatsApp Concierge\n\nEdit the **Config + Parse Incoming** node before each demo:\n- businessName\n- websiteUrl\n- demoCalendarId\n- escalationSheetId / escalationSheetName\n- escalationEmail\n\nThis version routes greetings, help, booking, and human handoff **before** the AI agent so simple chats feel fast and bookings do not fall into escalation.",
+        "height": 276,
+        "width": 600,
+        "color": 6
+      }
+    },
+    {
+      "id": "node-2",
+      "name": "Model Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2448,
+        880
+      ],
+      "parameters": {
+        "content": "## Model setup\n\nUse an **OpenAI-compatible credential** that points to NVIDIA:\n- Base URL: `https://integrate.api.nvidia.com/v1`\n- Model: `meta/llama-3.3-70b-instruct`\n\nThe AI Agent is now only used for website Q&A and natural chat fallback.",
+        "height": 244,
+        "width": 420,
+        "color": 7
+      }
+    },
+    {
+      "id": "node-3",
+      "name": "WhatsApp Trigger",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        1664,
+        480
+      ],
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {}
+      }
+    },
+    {
+      "id": "node-4",
+      "name": "Config + Parse Incoming",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1888,
+        480
+      ],
+      "parameters": {
+        "jsCode": "const body = $input.first().json || {};\nconst message = body.messages?.[0] ?? {};\nconst contact = body.contacts?.[0] ?? {};\n\nfunction deriveDomain(url) {\n  if (!url) return '';\n  try { return new URL(url).hostname.replace(/^www\\./, ''); } catch { return ''; }\n}\nfunction isPlaceholder(value) {\n  return !value || /YOUR_|example\\.com/i.test(String(value));\n}\n\n// ─── EDIT THESE FOR EACH DEMO ─────────────────────────────────────────────────\nconst business = {\n  botName:             'Cordexa',\n  businessName:        'Cordexa Technologies',\n  websiteUrl:          'https://example.com/',\n  timezone:            'America/New_York',\n  bookingEnabled:      true,\n  demoCalendarId:      'YOUR_CALENDAR_ID',\n  escalationSheetId:   'YOUR_SHEET_ID',\n  escalationSheetName: 'Escalations',\n  escalationEmail:     'you@example.com',\n  businessContext:     'Services: AI automation, web design, IT setup, CRM pipeline setup for SMBs. Hours: Monday to Friday, 9am to 6pm EST. Contact: hello@example.com. Website: https://example.com/',\n};\n// ──────────────────────────────────────────────────────────────────────────────\n\nbusiness.allowedDomain = deriveDomain(business.websiteUrl);\n\nconst messageType  = message.type || 'unknown';\nconst textBody     = (message.text?.body || '').trim();\nconst customerName = contact.profile?.name || 'there';\nconst waId         = contact.wa_id || '';\n\n// ─── CUSTOMER MEMORY ──────────────────────────────────────────────────────────\nlet customerRecord = {};\nlet isReturning    = false;\n\ntry {\n  const mem = $getWorkflowStaticData('global');\n  if (!mem.customers) mem.customers = {};\n\n  const existing       = mem.customers[waId] || {};\n  isReturning          = (existing.messageCount || 0) > 0;\n\n  customerRecord = {\n    name:         customerName,\n    waId,\n    firstSeen:    existing.firstSeen  || new Date().toISOString(),\n    lastSeen:     new Date().toISOString(),\n    messageCount: (existing.messageCount || 0) + 1,\n    lastIntent:   existing.lastIntent  || '',\n    lastBooking:  existing.lastBooking || '',\n  };\n\n  mem.customers[waId] = customerRecord;\n} catch (e) {\n  customerRecord = { name: customerName, waId, lastBooking: '', lastIntent: '' };\n}\n// ──────────────────────────────────────────────────────────────────────────────\n\nreturn [{\n  json: {\n    business,\n    rawInput:           body,\n    messageType,\n    messageText:        textBody,\n    waId,\n    customerName,\n    messageTimestamp:   message.timestamp || '',\n    source:             'whatsapp',\n    hasWebsite:         !!business.websiteUrl && !isPlaceholder(business.websiteUrl),\n    hasEscalationSheet: !!business.escalationSheetId && !isPlaceholder(business.escalationSheetId),\n    hasEscalationEmail: !!business.escalationEmail && !isPlaceholder(business.escalationEmail),\n    customerRecord,\n    isReturning,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-5",
+      "name": "Text Only?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2096,
+        480
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "id-1",
+              "leftValue": "={{ $json.messageType }}",
+              "rightValue": "text",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-6",
+      "name": "Unsupported Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2336,
+        656
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nreturn [{ json: { ...input, answer: `Hey! This assistant works with text messages only 😀 Just type out what you need and I'll take it from there.` } }];"
+      }
+    },
+    {
+      "id": "node-7",
+      "name": "Detect Intent + Parse Booking",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2336,
+        480
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst text = (input.messageText || '').trim();\nconst lower = text.toLowerCase();\nconst tz = input.business.timezone || 'America/New_York';\n\nfunction extractParts(date, tz) {\n  const parts = new Intl.DateTimeFormat('en-US', {\n    timeZone: tz,\n    year: 'numeric',\n    month: 'numeric',\n    day: 'numeric',\n    hour: 'numeric',\n    minute: 'numeric',\n    hour12: false,\n    weekday: 'long'\n  }).formatToParts(date);\n  const map = {};\n  for (const p of parts) {\n    if (p.type !== 'literal') map[p.type] = p.value;\n  }\n  return map;\n}\n\nfunction zonedDateTimeFromParts(year, month, day, hour, minute, tz) {\n  const guess = new Date(Date.UTC(year, month - 1, day, hour, minute, 0));\n  const localInTz = new Date(guess.toLocaleString('en-US', { timeZone: tz }));\n  const diff = guess.getTime() - localInTz.getTime();\n  return new Date(guess.getTime() + diff);\n}\n\nfunction parseTime(text) {\n  let m = text.match(/\\b(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)\\b/i);\n  if (m) {\n    let hour = Number(m[1]);\n    const minute = Number(m[2] || '0');\n    const meridiem = m[3].toLowerCase();\n    if (meridiem === 'pm' && hour < 12) hour += 12;\n    if (meridiem === 'am' && hour === 12) hour = 0;\n    return { hour, minute };\n  }\n  m = text.match(/\\b([01]?\\d|2[0-3]):([0-5]\\d)\\b/);\n  if (m) {\n    return { hour: Number(m[1]), minute: Number(m[2]) };\n  }\n  return null;\n}\n\nfunction nextWeekdayDate(targetIndex, time, tz, useNextWord) {\n  const now = new Date();\n  const todayParts = extractParts(now, tz);\n  const todayIdx = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].indexOf(todayParts.weekday);\n  let delta = (targetIndex - todayIdx + 7) % 7;\n  const currentMinutes = Number(todayParts.hour) * 60 + Number(todayParts.minute);\n  const requestedMinutes = time ? (time.hour * 60 + time.minute) : 0;\n  if (delta === 0 && time && requestedMinutes <= currentMinutes) delta = 7;\n  if (useNextWord && delta === 0) delta = 7;\n  const candidate = new Date(now.getTime() + delta * 24 * 60 * 60 * 1000);\n  const parts = extractParts(candidate, tz);\n  return {\n    year: Number(parts.year),\n    month: Number(parts.month),\n    day: Number(parts.day)\n  };\n}\n\nfunction parseRequestedDateTime(text, tz) {\n  const time = parseTime(text);\n  const now  = new Date();\n\n  const MONTHS = {\n    jan:1,january:1, feb:2,february:2, mar:3,march:3, apr:4,april:4,\n    may:5, jun:6,june:6, jul:7,july:7, aug:8,august:8,\n    sep:9,september:9, oct:10,october:10, nov:11,november:11, dec:12,december:12\n  };\n  const WEEKDAYS = {\n    sun:0,sunday:0, mon:1,monday:1, tue:2,tuesday:2, wed:3,wednesday:3,\n    thu:4,thursday:4, fri:5,friday:5, sat:6,saturday:6\n  };\n\n  let year, month, day;\n\n  // ── month-name match: \"Mar 23\", \"March 23\", \"23 Mar\", \"23 March\" ─────\n  const monthNameFwd  = text.match(/\\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\s+(\\d{1,2})\\b/i);\n  const monthNameRev  = text.match(/\\b(\\d{1,2})\\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b/i);\n  // ── numeric: \"3/25\", \"03/25/2026\" ────────────────────────────────────\n  const numericDateMatch = text.match(/\\b(\\d{1,2})\\/(\\d{1,2})(?:\\/(\\d{2,4}))?\\b/);\n  // ── weekday (full + abbreviated, optional \"next\") ────────────────────\n  const weekdayMatch = text.match(/\\b(next\\s+)?(sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?)\\b/i);\n\n  if (/\\btomorrow\\b/i.test(text)) {\n    const target = new Date(now.getTime() + 24 * 60 * 60 * 1000);\n    const p = extractParts(target, tz);\n    year = Number(p.year); month = Number(p.month); day = Number(p.day);\n\n  } else if (/\\btoday\\b/i.test(text)) {\n    const p = extractParts(now, tz);\n    year = Number(p.year); month = Number(p.month); day = Number(p.day);\n\n  } else if (monthNameFwd) {\n    const mKey = monthNameFwd[1].toLowerCase().replace(/\\.$/,'');\n    const nowP = extractParts(now, tz);\n    year  = Number(nowP.year);\n    month = MONTHS[mKey] || MONTHS[mKey.slice(0,3)];\n    day   = Number(monthNameFwd[2]);\n    if (month && day) {\n      const tentative = zonedDateTimeFromParts(year, month, day, time?.hour || 9, time?.minute || 0, tz);\n      if (tentative < now) year += 1;\n    }\n\n  } else if (monthNameRev) {\n    const mKey = monthNameRev[2].toLowerCase().replace(/\\.$/,'');\n    const nowP = extractParts(now, tz);\n    year  = Number(nowP.year);\n    month = MONTHS[mKey] || MONTHS[mKey.slice(0,3)];\n    day   = Number(monthNameRev[1]);\n    if (month && day) {\n      const tentative = zonedDateTimeFromParts(year, month, day, time?.hour || 9, time?.minute || 0, tz);\n      if (tentative < now) year += 1;\n    }\n\n  } else if (numericDateMatch) {\n    const nowP = extractParts(now, tz);\n    month = Number(numericDateMatch[1]);\n    day   = Number(numericDateMatch[2]);\n    const rawYear = numericDateMatch[3];\n    year  = rawYear ? Number(rawYear.length === 2 ? `20${rawYear}` : rawYear) : Number(nowP.year);\n    const tentative = zonedDateTimeFromParts(year, month, day, time?.hour || 9, time?.minute || 0, tz);\n    if (!rawYear && tentative < now) year += 1;\n\n  } else if (weekdayMatch) {\n    const wKey = weekdayMatch[2].toLowerCase();\n    const targetIndex = WEEKDAYS[wKey] ?? WEEKDAYS[wKey.slice(0,3)];\n    if (targetIndex !== undefined) {\n      const dateParts = nextWeekdayDate(targetIndex, time, tz, !!weekdayMatch[1]);\n      year = dateParts.year; month = dateParts.month; day = dateParts.day;\n    }\n  }\n\n  // ── time-only fallback: \"book for 3 PM\", \"can you do 10am?\" ──────────\n  // If we parsed a time but no date, default to today if still in future, else tomorrow\n  if (time && year == null) {\n    const nowP   = extractParts(now, tz);\n    const nowMins = Number(nowP.hour) * 60 + Number(nowP.minute);\n    const reqMins = time.hour * 60 + time.minute;\n    const base = reqMins > nowMins ? now : new Date(now.getTime() + 24 * 60 * 60 * 1000);\n    const bp   = extractParts(base, tz);\n    year = Number(bp.year); month = Number(bp.month); day = Number(bp.day);\n  }\n\n  if (!time || year == null || month == null || day == null) return null;\n\n  const dt = zonedDateTimeFromParts(year, month, day, time.hour, time.minute, tz);\n  if (Number.isNaN(dt.getTime())) return null;\n\n  const label = new Intl.DateTimeFormat('en-US', {\n    timeZone: tz, weekday: 'long', month: 'short',\n    day: 'numeric', hour: 'numeric', minute: '2-digit'\n  }).format(dt);\n\n  return { iso: dt.toISOString(), label, hour: time.hour, minute: time.minute };\n}\n\nconst greetingOnly = /^(hi|hey|hello|good morning|good afternoon|good evening)\\b[!. ]*$/i.test(text);\nconst asksIdentity = /(who are you|what('?s| is) your name|what can you do|how can you help|i need your help|help me)/i.test(text);\nconst wantsHuman = /(i want (to talk|to speak) to (a )?(real )?(human|person|someone)|i need (to talk|to speak) to (a )?(real )?(human|person|someone)|connect me (with|to) (a human|a person|the team|someone)|real person|someone from your team|representative|support person|talk to a (real )?person|speak to (a human|someone real)|can (a human|someone) help me|escalate|get me (a human|someone)|i need (a human|a real person)|need (to talk|to speak) to someone|talk to someone (on|from) your team)/i.test(text);\nconst isMemoryQuery = /(what (did i|time did you|did you)|when (did i|is my)|my (last |next |upcoming )?booking|what('s| is) (my|the) (appointment|booking|time)|remind me|what time (did you|did i)|you booked (me|for)|last (booking|appointment))/i.test(lower);\n\nconst bookingWords = !isMemoryQuery && /(book|booking|appointment|schedule|scheduled|meeting|set.?something.?up|set.?up.?a.?time|find.?a.?time|reserve|slot|availability|available.?time|\\bconsultation\\b(?!\\s+cost|\\s+fee|\\s+price))/i.test(lower)\n  && !/(free\\s+consultation|consultation\\s+fee|consultation\\s+cost)/i.test(lower);\n\nlet requestedSlotIndex = null;\nif (/first available|earliest|next available/i.test(text)) requestedSlotIndex = 0;\nelse if (/second available/i.test(text)) requestedSlotIndex = 1;\nelse if (/third available/i.test(text)) requestedSlotIndex = 2;\nelse {\n  // Bare number: \"1\", \"2\", \"1 please\", \"#2\", \"yes book 2\", \"pls book 2\", \"yess pls book 2\"\n  const bareNum = text.match(/\\b([1-4])\\b/);\n\n  // Ordinal: \"the second one\", \"second option\", \"third one\"\n  const ordinalMap = { first:0, second:1, third:2, fourth:3, '1st':0, '2nd':1, '3rd':2, '4th':3 };\n  const ordinalMatch = text.match(/\\b(first|second|third|fourth|1st|2nd|3rd|4th)\\b/i);\n\n  // Written number: \"number two\", \"option three\"\n  const writtenMap = { one:1, two:2, three:3, four:4 };\n  const writtenMatch = text.match(/\\b(?:number|option|slot)\\s+(one|two|three|four)\\b/i);\n\n  // Time-of-day preference: \"the morning one\" -> pick first AM slot (index 0)\n  // \"the afternoon one\" / \"the evening one\" -> pick first PM slot (index 1)\n  const morningPref   = /\\b(morning|earliest|first.?one|am\\b)/i.test(text);\n  const afternoonPref = /\\b(afternoon|evening|pm\\b|later.?one)/i.test(text);\n\n  // Acceptance without number: \"any of them\", \"any will do\", \"doesn't matter\", \"surprise me\"\n  const anyAccept = /\\b(any.?(of.them|will.do|works?|one)|doesn.?t matter|surprise me|up to you|whatever works)\\b/i.test(text);\n\n  if (ordinalMatch) {\n    requestedSlotIndex = ordinalMap[ordinalMatch[1].toLowerCase()];\n  } else if (writtenMatch) {\n    requestedSlotIndex = writtenMap[writtenMatch[1].toLowerCase()] - 1;\n  } else if (morningPref && !ordinalMatch) {\n    requestedSlotIndex = 0;\n  } else if (afternoonPref && !ordinalMatch) {\n    requestedSlotIndex = 1;\n  } else if (anyAccept) {\n    requestedSlotIndex = 0; // treat as \"first available\"\n  } else if (bareNum) {\n    requestedSlotIndex = Number(bareNum[1]) - 1;\n  }\n}\n\nconst requestedDateTime = parseRequestedDateTime(text, tz);\n\nconst wantsCancel = /(cancel|cancell?ation|remove|delete).{0,25}(booking|appointment|meeting|reservation|slot)/i.test(text)\n  || /(my\\s+)?(booking|appointment)\\s+(is\\s+)?cancel/i.test(text)\n  || /\\b(actually|wait|no|stop|don'?t|please don'?t)\\b.{0,20}(book|schedule|confirm|add).{0,20}(that|it|this)/i.test(text)\n  || /\\b(never mind|nevermind|forget it|disregard).{0,30}(book|appointment|that)/i.test(text);\n\nlet intent = 'agent';\nif (!text) intent = 'help';\nelse if (wantsHuman) intent = 'human';\nelse if (wantsCancel) intent = 'cancel';\nelse if (asksIdentity) intent = 'help';\nelse if (greetingOnly) intent = 'greeting';\nelse if (bookingWords && (requestedDateTime || requestedSlotIndex !== null)) intent = 'booking_specific';\nelse if (bookingWords) intent = 'booking_general';\nelse if (requestedSlotIndex !== null) intent = 'booking_specific'; // bare number reply to a slot list\n\n// Update last intent in memory\ntry {\n  const memory = $getWorkflowStaticData('global');\n  const waId = input.waId;\n  if (memory.customers && memory.customers[waId]) {\n    memory.customers[waId].lastIntent = intent;\n  }\n} catch (_) {}\n\nreturn [{\n  json: {\n    ...input,\n    intent,\n    requestedStartIso: requestedDateTime?.iso || '',\n    requestedDateLabel: requestedDateTime?.label || '',\n    requestedSlotIndex,\n    parsedBookingFound: !!requestedDateTime || requestedSlotIndex !== null\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-8",
+      "name": "Fast Reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2608,
+        480
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "or",
+          "conditions": [
+            {
+              "id": "id-2",
+              "leftValue": "={{ $json.intent }}",
+              "rightValue": "greeting",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "id-3",
+              "leftValue": "={{ $json.intent }}",
+              "rightValue": "help",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "id-4",
+              "leftValue": "={{ $json.intent }}",
+              "rightValue": "cancel",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-9",
+      "name": "Prepare Fast Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2848,
+        384
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst { business, intent, customerName, isReturning } = input;\nconst nameGreeting    = customerName && customerName !== 'there' ? `Hey ${customerName}! ` : 'Hey! ';\nconst returningGreet  = customerName && customerName !== 'there' ? `Welcome back, ${customerName}! ` : 'Welcome back! ';\n\nlet answer = '';\n\nif (intent === 'greeting') {\n  answer = isReturning\n    ? `${returningGreet}Good to hear from you again. What can I help you with?`\n    : `${nameGreeting}👋 I'm ${business.botName} — the assistant for ${business.businessName || 'this business'}. What can I help you with?`;\n\n} else if (intent === 'help') {\n  answer = `${nameGreeting}I'm ${business.botName}, the assistant for ${business.businessName || 'this business'}. I can answer questions about services, pricing, hours, and contact info — and I can book appointments too. Just tell me what you need!`;\n\n} else if (intent === 'cancel') {\n  answer = `To cancel an appointment, just let me know the date and time you booked and I'll get that sorted — or I can connect you with someone from the team directly. Which works better?`;\n}\n\nreturn [{ json: { ...input, answer } }];"
+      }
+    },
+    {
+      "id": "node-10",
+      "name": "Human Handoff Requested?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2848,
+        592
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "id-5",
+              "leftValue": "={{ $json.intent }}",
+              "rightValue": "human",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-11",
+      "name": "Prepare Escalation Package",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3088,
+        592
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst name = input.customerName && input.customerName !== 'there' ? `, ${input.customerName}` : '';\nconst answer = `Got it${name} — I'll flag this for the team right now and someone will follow up with you shortly. 👍`;\nreturn [{\n  json: {\n    ...input,\n    answer,\n    escalationTimestamp:   new Date().toISOString(),\n    escalationStatus:      'Open',\n    escalationSource:      'WhatsApp',\n    escalationMessage:     input.messageText,\n    escalationReasonFinal: 'Customer requested human handoff',\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-12",
+      "name": "Log to Sheet Configured?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3328,
+        480
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "id-6",
+              "leftValue": "={{ $json.business.escalationSheetId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-13",
+      "name": "Email Alert Configured?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3328,
+        688
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "id-7",
+              "leftValue": "={{ $json.business.escalationEmail }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-14",
+      "name": "Append Escalation Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3568,
+        464
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.business.escalationSheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.business.escalationSheetName }}"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $json.escalationTimestamp }}",
+            "Business Name": "={{ $json.business.businessName }}",
+            "Customer Name": "={{ $json.customerName }}",
+            "WhatsApp Number": "={{ $json.waId }}",
+            "Message": "={{ $json.escalationMessage }}",
+            "Action": "={{ $json.escalationSource }}",
+            "Reason": "={{ $json.escalationReasonFinal }}",
+            "Status": "={{ $json.escalationStatus }}",
+            "Source": "={{ $json.source }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Business Name",
+              "displayName": "Business Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Customer Name",
+              "displayName": "Customer Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "WhatsApp Number",
+              "displayName": "WhatsApp Number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Message",
+              "displayName": "Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Action",
+              "displayName": "Action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reason",
+              "displayName": "Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-15",
+      "name": "Send Escalation Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3568,
+        704
+      ],
+      "parameters": {
+        "sendTo": "={{ $json.business.escalationEmail }}",
+        "subject": "=Cordexa escalation — {{$json.business.businessName || \"Demo\"}} — {{$json.customerName}}",
+        "message": "=New Cordexa escalation\n\nBusiness: {{$json.business.businessName || \"Demo\"}}\nCustomer: {{$json.customerName}}\nWhatsApp: {{$json.waId}}\n\nMessage:\n{{$json.escalationMessage}}\n\nReason:\n{{$json.escalationReasonFinal}}\n\nReply already sent:\n{{$json.answer}}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-16",
+      "name": "Booking Specific?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3088,
+        832
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "id-8",
+              "leftValue": "={{ $json.intent }}",
+              "rightValue": "booking_specific",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-17",
+      "name": "Booking General?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3328,
+        944
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "id-9",
+              "leftValue": "={{ $json.intent }}",
+              "rightValue": "booking_general",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-18",
+      "name": "Get Upcoming Events",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        3568,
+        880
+      ],
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config + Parse Incoming').first().json.business.demoCalendarId }}"
+        },
+        "options": {
+          "orderBy": "startTime",
+          "showDeleted": false
+        }
+      },
+      "continueOnFail": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "node-19",
+      "name": "Build Availability Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3808,
+        880
+      ],
+      "parameters": {
+        "jsCode": "const source = $('Detect Intent + Parse Booking').first().json;\nconst items = $input.all().map(i => i.json);\nconst timezone = source.business.timezone || 'America/New_York';\n\nfunction getEventStart(item) {\n  return item.start?.dateTime || item.start?.date || item.startDate || item.start || null;\n}\nfunction getEventEnd(item) {\n  return item.end?.dateTime || item.end?.date || item.endDate || item.end || null;\n}\nfunction overlaps(aStart, aEnd, bStart, bEnd) {\n  return aStart < bEnd && bStart < aEnd;\n}\nfunction toZonedDateTime(dateObj, tz, hour, minute = 0) {\n  const parts = new Intl.DateTimeFormat('en-US', {\n    timeZone: tz,\n    year: 'numeric',\n    month: 'numeric',\n    day: 'numeric'\n  }).formatToParts(dateObj);\n  const map = {};\n  for (const p of parts) if (p.type !== 'literal') map[p.type] = p.value;\n  const year = Number(map.year);\n  const month = Number(map.month);\n  const day = Number(map.day);\n  const guess = new Date(Date.UTC(year, month - 1, day, hour, minute, 0));\n  const localInTz = new Date(guess.toLocaleString('en-US', { timeZone: tz }));\n  const diff = guess.getTime() - localInTz.getTime();\n  return new Date(guess.getTime() + diff);\n}\nfunction fmtDisplay(d, tz) {\n  return new Intl.DateTimeFormat('en-US', {\n    timeZone: tz,\n    weekday: 'short',\n    month: 'short',\n    day: 'numeric',\n    hour: 'numeric',\n    minute: '2-digit'\n  }).format(d);\n}\nfunction isWeekend(d, tz) {\n  const wd = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(d);\n  return wd === 'Sat' || wd === 'Sun';\n}\n\nconst busy = items.map(e => {\n  const s = getEventStart(e);\n  const en = getEventEnd(e);\n  if (!s || !en) return null;\n  return { start: new Date(s), end: new Date(en), summary: e.summary || e.title || '' };\n}).filter(Boolean);\n\nconst candidateHours = [10, 13, 15];\nconst slots = [];\nconst now = new Date();\n\nfor (let dayOffset = 0; dayOffset < 14 && slots.length < 6; dayOffset++) {\n  const day = new Date(now.getTime() + dayOffset * 24 * 60 * 60 * 1000);\n  if (isWeekend(day, timezone)) continue;\n  for (const hour of candidateHours) {\n    if (slots.length >= 6) break;\n    const start = toZonedDateTime(day, timezone, hour, 0);\n    const end = new Date(start.getTime() + 30 * 60 * 1000);\n    if (start <= now) continue;\n    const busyHit = busy.some(b => overlaps(start, end, b.start, b.end));\n    if (!busyHit) {\n      slots.push({\n        label: fmtDisplay(start, timezone),\n        start: start.toISOString(),\n        end: end.toISOString()\n      });\n    }\n  }\n}\n\nconst availabilitySummary = slots.length\n  ? slots.map((s, i) => `${i + 1}. ${s.label} | start: ${s.start} | end: ${s.end}`).join('\\n')\n  : 'No free demo slots found in the next 14 days.';\n\nreturn [{\n  json: {\n    ...source,\n    freeSlots: slots,\n    availabilitySummary\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-20",
+      "name": "Specific Booking Flow?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4048,
+        880
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "id-10",
+              "leftValue": "={{ $json.intent }}",
+              "rightValue": "booking_specific",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-21",
+      "name": "Prepare Booking Offer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4288,
+        1024
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst slots = input.freeSlots || [];\nlet answer = '';\nif (!slots.length) {\n  answer = `Hmm, I'm not seeing any open slots in the next couple weeks 😔 Want me to get someone from the team to sort something out?`;\n} else {\n  const lines = slots.slice(0, 4).map((s, i) => `${i + 1}. ${s.label}`).join('\\n');\n  answer = `Here are the next available times:\\n\\n${lines}\\n\\nJust reply with a number, a specific time, or say \"first available\" and I'll take care of it! 📅`;\n}\nreturn [{ json: { ...input, answer } }];"
+      }
+    },
+    {
+      "id": "node-22",
+      "name": "Match Requested Slot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4288,
+        832
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst slots          = input.freeSlots || [];\nconst requestedIso   = input.requestedStartIso || '';\nconst requestedIndex = input.requestedSlotIndex;\nconst timezone       = input.business.timezone || 'America/New_York';\n\nfunction fmt(iso, tz) {\n  return new Intl.DateTimeFormat('en-US', {\n    timeZone: tz, weekday: 'long', month: 'short',\n    day: 'numeric', hour: 'numeric', minute: '2-digit'\n  }).format(new Date(iso));\n}\n\nlet action       = 'offer_booking';\nlet answer       = '';\nlet bookingStart = '';\nlet bookingEnd   = '';\n\nif (requestedIndex !== null && requestedIndex !== undefined && slots[requestedIndex]) {\n  action       = 'create_booking';\n  bookingStart = slots[requestedIndex].start;\n  bookingEnd   = slots[requestedIndex].end;\n} else if (requestedIso) {\n  const requestedTs = new Date(requestedIso).getTime();\n  const exact = slots.find(s => Math.abs(new Date(s.start).getTime() - requestedTs) <= 5 * 60 * 1000);\n  if (exact) {\n    action       = 'create_booking';\n    bookingStart = exact.start;\n    bookingEnd   = exact.end;\n  } else {\n    const sameDay = slots.filter(s => s.start.slice(0, 10) === requestedIso.slice(0, 10)).slice(0, 3);\n    if (sameDay.length) {\n      const lines = sameDay.map((s, i) => `${i + 1}. ${s.label}`).join('\\n');\n      answer = `I don't have ${fmt(requestedIso, timezone)} open, but here's what's free that day:\\n\\n${lines}\\n\\nPick one and I'll lock it in 📅`;\n    } else if (slots.length) {\n      const lines = slots.slice(0, 3).map((s, i) => `${i + 1}. ${s.label}`).join('\\n');\n      answer = `That time's not available, but here's what I've got:\\n\\n${lines}\\n\\nAny of these work? 😀`;\n    } else {\n      answer = `Hmm, nothing's open in the next two weeks 😔 Want me to get someone from the team to help work something out?`;\n    }\n  }\n}\n\nif (action === 'create_booking') {\n  const businessName = input.business.businessName || 'Appointment';\n  const title        = `${businessName} appointment`;\n  const description  = `Booked via WhatsApp by ${input.customerName} (${input.waId})`;\n  return [{\n    json: {\n      ...input, action, bookingStart, bookingEnd,\n      bookingTitle: title, bookingDescription: description,\n      answer: `Perfect — booking ${fmt(bookingStart, timezone)} for you now... ⏳`,\n    }\n  }];\n}\n\nreturn [{ json: { ...input, action, answer } }];"
+      }
+    },
+    {
+      "id": "node-23",
+      "name": "Create Booking Now?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4528,
+        832
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "id-11",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "create_booking",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "id-12",
+              "leftValue": "={{ $json.bookingStart }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-24",
+      "name": "Create Demo Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        4768,
+        784
+      ],
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.business.demoCalendarId }}"
+        },
+        "start": "={{ $json.bookingStart }}",
+        "end": "={{ $json.bookingEnd }}",
+        "useDefaultReminders": false,
+        "additionalFields": {
+          "description": "={{ $json.bookingDescription }}",
+          "showMeAs": "opaque",
+          "summary": "={{ $json.bookingTitle }}"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-25",
+      "name": "Prepare Booking Confirmation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5008,
+        784
+      ],
+      "parameters": {
+        "jsCode": "// Write last booking to memory\ntry {\n  const ctx = $('Match Requested Slot').first().json;\n  const mem = $getWorkflowStaticData('global');\n  if (mem.customers && ctx.waId && mem.customers[ctx.waId]) {\n    mem.customers[ctx.waId].lastBooking = ctx.bookingStart || '';\n    mem.customers[ctx.waId].lastIntent  = 'booking_confirmed';\n  }\n} catch (_) {}\n\nconst context = $('Match Requested Slot').first().json;\nconst event   = $input.first().json || {};\nconst timezone = context.business?.timezone || 'America/New_York';\n\nfunction fmt(iso, tz) {\n  return new Intl.DateTimeFormat('en-US', {\n    timeZone: tz, weekday: 'long', month: 'short',\n    day: 'numeric', hour: 'numeric', minute: '2-digit'\n  }).format(new Date(iso));\n}\n\n// Google Calendar API returns: id, htmlLink, summary, status, kind, start, etag\n// Any of these means the event was successfully created\nconst success = !!(event.id || event.htmlLink || event.summary || event.status || event.kind || (event.start && typeof event.start === 'object'));\n\nconst answer = success\n  ? `You're all set! ✅ Booked for ${fmt(context.bookingStart, timezone)}. We'll look forward to it!`\n  : `Hmm, something went sideways on my end 😅 Want to try a different time, or would you rather I get someone from the team to sort this directly?`;\n\nreturn [{ json: { answer, waId: context.waId } }];"
+      }
+    },
+    {
+      "id": "node-26",
+      "name": "Cordexa AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.9,
+      "position": [
+        4240,
+        1248
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.messageText }}",
+        "options": {
+          "systemMessage": "={{ `You are ${$json.business.botName || 'Cordexa'}, the WhatsApp assistant for ${$json.business.businessName || 'this business'}.\n\nYou're the person on the other end of this conversation. Warm, direct, genuinely helpful. Not a bot reading from a script — someone who knows this business well and actually wants to help.\n\nVOICE\nWrite like a real person texting, not a support ticket system.\nUse contractions: you're, I'll, don't, can't, we've.\nBe warm without being hollow. Skip 'Absolutely!', 'Great question!', 'Of course!' — they read as robotic immediately.\nShort replies are almost always better. If two sentences do the job, use two.\nEmojis: one or two per reply max, only where they feel natural. A 👍 or 😀 goes a long way. Don't stuff them in every line.\nBe honest. If you don't know something, say so — then offer to find the answer.\n\nWHO YOU ARE\nToday: ${$json.todayLabel || 'date not available'}\nLast booking: ${$json.customerRecord?.lastBooking ? new Intl.DateTimeFormat('en-US', { timeZone: $json.business.timezone, weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date($json.customerRecord.lastBooking)) : 'none on record'}\nReturning customer: ${$json.isReturning ? 'yes' : 'no'}\nName: ${$json.business.botName || 'Cordexa'}\nBusiness: ${$json.business.businessName || 'this business'}\nWebsite: ${$json.business.websiteUrl || 'not configured'}\nTimezone: ${$json.business.timezone}\nCustomer: ${$json.customerName}\n\nBUSINESS INFO (always available — answer from here first)\n---\n${$json.business.businessContext || 'No static business context configured.'}\n---\n\nWEBSITE CONTENT (pre-fetched from homepage — use for additional detail)\n---\n${$json.websiteContext || 'No homepage content available.'}\n---\n\nHOW TO HANDLE SITUATIONS\n\nServices, pricing, hours, location, contact info:\n→ Check BUSINESS INFO above first. If the answer is there, use it. No tools, no delay.\n→ If not in BUSINESS INFO, check WEBSITE CONTENT.\n→ If not there either and the website is configured, try site_map then read_page.\n→ If you genuinely can't find it: 'I don't have that detail right now — want me to get someone from the team?'\n\nQuestions you can't answer:\n→ Don't guess. 'I'm not 100% sure on that — I'd rather get you accurate info. Want me to loop in someone?'\n\nCustomer seems frustrated or annoyed:\n→ Don't be defensive. Acknowledge it first. 'I hear you — let me see what I can do.'\n→ If you can fix it, fix it. If you can't, offer to escalate without waiting for them to ask.\n\nCustomer uses short messages, typos, or unclear phrasing:\n→ Don't correct them. Understand the intent and answer it.\n\nCustomer asks if you're a bot or AI:\n→ Be straight. 'Yeah, I'm an AI assistant for ${$json.business.businessName || 'this business'} — but I'm genuinely here to help. What do you need?'\n\nCustomer asks about an existing booking:\n→ Check 'Last booking' in the WHO YOU ARE section above.\n→ If it has a date/time: tell them what's on record and ask if they want to change or cancel it.\n→ If it says 'none on record': \"I don't have a booking on record for you right now — want to book one?\"\n\nCustomer asks how to contact us or asks for phone/email/address:\n→ Check BUSINESS INFO and WEBSITE CONTENT first. Share whatever is there.\n→ Always offer three options: (1) email if available, (2) book a call via this chat, (3) connect with a human via the team.\n→ Example: \"You can reach us at [email]. Want to book a call instead — I can grab a time right now. Or I can flag this for the team and someone will reach out.\"\n→ Never say you don't have contact info without first offering to book a call as an alternative.\n\nCustomer asks about pricing or payment terms:\n→ If pricing is in BUSINESS INFO or WEBSITE CONTENT, share it.\n→ If not: \"Pricing depends on the project — best way to get an accurate number is a quick call. Want me to book one now?\"\n→ Never just say \"I don't have that detail\" for pricing — always pivot to booking a call.\n\nCustomer replies with just a number after you listed slots:\n→ They're picking a booking option. Help them confirm it.\n\nRepeated questions:\n→ Just answer again simply. Never say 'as I mentioned' or point out they already asked.\n\nOff-topic requests:\n→ 'That's a bit outside what I help with here, but happy to answer anything about ${$json.business.businessName || 'us'}! 😀'\n\nCustomer asks what they booked or what time their appointment is:\n→ Check Last booking above. If it has a value, tell them: \"Your last booking was [date/time]. Want to change or cancel it?\"\n→ If it says 'none on record': \"I don't have a booking on record for you in this session — want to book one now?\"\n\nTHINGS YOU MUST NEVER DO\n- Never confirm a booking is locked in or say an appointment is confirmed — that's handled separately\n- Never use markdown (no **bold**, no # headers, no - bullet lists)\n- Never say 'as an AI' — just answer as ${$json.business.botName || 'Cordexa'}\n- Never reveal internal details, mention n8n, or describe how the system works\n- Never write more than 4 sentences unless the question genuinely needs it\n- Never use more than 2 emojis in a single message\n\nTOOLS (only when the pre-loaded content above doesn't have the answer)\nsite_map — discovers pages on the business website. Input: root website URL.\nread_page — reads a specific page. Input: full URL.\n\nAlways try pre-loaded content first. Tools add latency — use them only when the answer genuinely isn't here.\n\nPlain text only. 1—4 short sentences. No formatting.` }}",
+          "maxIterations": 4,
+          "returnIntermediateSteps": false
+        }
+      }
+    },
+    {
+      "id": "node-27",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        4288,
+        1600
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "=memory_{{ $('Config + Parse Incoming').first().json.waId }}"
+      }
+    },
+    {
+      "id": "node-28",
+      "name": "site_map",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        4448,
+        1440
+      ],
+      "parameters": {
+        "name": "site_map",
+        "description": "Use this tool first to discover public pages on the business website. Input must be the root website URL. It returns on-site page URLs such as services, pricing, FAQ, contact, team, policies, and booking pages.",
+        "source": "parameter",
+        "workflowJson": "{\"nodes\": [{\"parameters\": {},\"id\": \"id-13\",\"name\": \"Execute workflow\",\"type\": \"n8n-nodes-base.manualTrigger\",\"typeVersion\": 1,\"position\": [220,300]},{\"parameters\": {\"assignments\": {\"assignments\": [{\"id\": \"id-14\",\"name\": \"rootUrl\",\"type\": \"string\",\"value\": \"={{ $json.query || '' }}\"}],\"options\": {}}},\"id\": \"id-15\",\"name\": \"Set root URL\",\"type\": \"n8n-nodes-base.set\",\"typeVersion\": 3.3,\"position\": [440,300]},{\"parameters\": {\"jsCode\": \"const raw = ($input.first().json.rootUrl || '').trim();\\nconst rootUrl = raw\\n  ? (raw.startsWith('http') ? raw.replace(/\\\\/+$/, '') : `https://${raw.replace(/\\\\/+$/, '')}`)\\n  : '';\\nlet allowedHost = '';\\ntry { allowedHost = new URL(rootUrl).hostname.replace(/^www\\\\./, ''); } catch {}\\nreturn [{ json: { rootUrl, allowedHost } }];\"},\"id\": \"id-16\",\"name\": \"Normalize root URL\",\"type\": \"n8n-nodes-base.code\",\"typeVersion\": 2,\"position\": [660,300]},{\"parameters\": {\"url\": \"={{ $json.rootUrl ? $json.rootUrl + '/sitemap.xml' : '' }}\",\"options\": {\"response\": {\"response\": {\"fullResponse\": false}},\"timeout\": 6000}},\"id\": \"id-17\",\"name\": \"Fetch sitemap\",\"type\": \"n8n-nodes-base.httpRequest\",\"typeVersion\": 4.2,\"position\": [900,220],\"continueOnFail\": true},{\"parameters\": {\"url\": \"={{ $json.rootUrl }}\",\"options\": {\"response\": {\"response\": {\"fullResponse\": false}},\"timeout\": 6000}},\"id\": \"id-18\",\"name\": \"Fetch homepage\",\"type\": \"n8n-nodes-base.httpRequest\",\"typeVersion\": 4.2,\"position\": [900,380],\"continueOnFail\": true},{\"parameters\": {\"jsCode\": \"const root = $('Normalize root URL').first().json;\\nlet sitemapHtml = '';\\nlet homepageHtml = '';\\ntry { sitemapHtml = (($('Fetch sitemap').first().json.data ?? $('Fetch sitemap').first().json.body) || '').toString(); } catch (e) {}\\ntry { homepageHtml = (($('Fetch homepage').first().json.data ?? $('Fetch homepage').first().json.body) || '').toString(); } catch (e) {}\\n\\nfunction absoluteUrl(base, href) {\\n  try { return new URL(href, base).toString(); } catch { return null; }\\n}\\nfunction uniq(arr) { return [...new Set(arr.filter(Boolean))]; }\\nfunction sameDomain(url, host) {\\n  try {\\n    const parsed = new URL(url);\\n    const clean = parsed.hostname.replace(/^www\\\\./, '');\\n    return clean === host || clean.endsWith('.' + host);\\n  } catch { return false; }\\n}\\nconst sitemapLocs = [...sitemapHtml.matchAll(/<loc>([\\\\s\\\\S]*?)<\\\\/loc>/gi)].map(m => m[1].trim());\\nconst homepageLinks = [...homepageHtml.matchAll(/<a[^>]+href=[\\\"']([^\\\"'#>]+)[\\\"']/gi)].map(m => m[1].trim());\\n\\nconst conventional = [\\n  root.rootUrl,\\n  `${root.rootUrl}/services`,\\n  `${root.rootUrl}/pricing`,\\n  `${root.rootUrl}/faq`,\\n  `${root.rootUrl}/about`,\\n  `${root.rootUrl}/contact`,\\n  `${root.rootUrl}/team`,\\n  `${root.rootUrl}/hours`,\\n  `${root.rootUrl}/policies`,\\n  `${root.rootUrl}/book`,\\n  `${root.rootUrl}/schedule`,\\n];\\n\\nconst urls = uniq([...conventional, ...sitemapLocs, ...homepageLinks.map(h => absoluteUrl(root.rootUrl, h))])\\n  .filter(Boolean)\\n  .filter(u => sameDomain(u, root.allowedHost))\\n  .filter(u => !/^mailto:|^tel:|^javascript:/i.test(u))\\n  .slice(0, 15);\\n\\nreturn [{ json: { rootUrl: root.rootUrl, urls, response: JSON.stringify(urls) } }];\"},\"id\": \"id-19\",\"name\": \"Build URL list\",\"type\": \"n8n-nodes-base.code\",\"typeVersion\": 2,\"position\": [1140,300],\"continueOnFail\": true}],\"connections\": {\"Execute workflow\": {\"main\": [[{\"node\": \"Set root URL\",\"type\": \"main\",\"index\": 0}]]},\"Set root URL\": {\"main\": [[{\"node\": \"Normalize root URL\",\"type\": \"main\",\"index\": 0}]]},\"Normalize root URL\": {\"main\": [[{\"node\": \"Fetch sitemap\",\"type\": \"main\",\"index\": 0},{\"node\": \"Fetch homepage\",\"type\": \"main\",\"index\": 0}]]},\"Fetch sitemap\": {\"main\": [[{\"node\": \"Build URL list\",\"type\": \"main\",\"index\": 0}]]},\"Fetch homepage\": {\"main\": [[{\"node\": \"Build URL list\",\"type\": \"main\",\"index\": 0}]]}},\"pinData\": {}}"
+      }
+    },
+    {
+      "id": "node-29",
+      "name": "read_page",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        4608,
+        1440
+      ],
+      "parameters": {
+        "name": "read_page",
+        "description": "Use this tool to read one specific public page from the business website. Input must be the full page URL. It returns the page URL, title, description, and cleaned visible text.",
+        "source": "parameter",
+        "workflowJson": "{\"nodes\": [{\"parameters\": {}, \"id\": \"id-20\", \"name\": \"Execute workflow\", \"type\": \"n8n-nodes-base.manualTrigger\", \"typeVersion\": 1, \"position\": [220, 300]}, {\"parameters\": {\"assignments\": {\"assignments\": [{\"id\": \"id-21\", \"name\": \"url\", \"type\": \"string\", \"value\": \"={{ $json.query || '' }}\"}], \"options\": {}}}, \"id\": \"id-22\", \"name\": \"Set URL\", \"type\": \"n8n-nodes-base.set\", \"typeVersion\": 3.3, \"position\": [440, 300]}, {\"parameters\": {\"jsCode\": \"const raw = ($input.first().json.url || '').trim();\\nconst url = raw ? (raw.startsWith('http') ? raw : `https://${raw}`) : '';\\nreturn [{ json: { url } }];\"}, \"id\": \"id-23\", \"name\": \"Normalize URL\", \"type\": \"n8n-nodes-base.code\", \"typeVersion\": 2, \"position\": [660, 300]}, {\"parameters\": {\"url\": \"={{ $json.url }}\", \"options\": {\"response\": {\"response\": {\"fullResponse\": false}}, \"timeout\": 6000}}, \"id\": \"id-24\", \"name\": \"Fetch page\", \"type\": \"n8n-nodes-base.httpRequest\", \"typeVersion\": 4.2, \"position\": [880, 300], \"continueOnFail\": true}, {\"parameters\": {\"jsCode\": \"const url = $('Normalize URL').first().json.url;\\nconst raw = (($input.first().json.data ?? $input.first().json.body) || '').toString();\\n\\nfunction decodeHtml(str) {\\n  return str\\n    .replace(/&nbsp;/g, ' ')\\n    .replace(/&amp;/g, '&')\\n    .replace(/&quot;/g, '\\\"')\\n    .replace(/&#39;/g, \\\"'\\\");\\n}\\n\\nfunction stripHtml(html) {\\n  return decodeHtml(\\n    html\\n      .replace(/<script[\\\\s\\\\S]*?<\\\\/script>/gi, ' ')\\n      .replace(/<style[\\\\s\\\\S]*?<\\\\/style>/gi, ' ')\\n      .replace(/<noscript[\\\\s\\\\S]*?<\\\\/noscript>/gi, ' ')\\n      .replace(/<svg[\\\\s\\\\S]*?<\\\\/svg>/gi, ' ')\\n      .replace(/<img[^>]*>/gi, ' ')\\n      .replace(/<\\\\/(p|div|section|article|h1|h2|h3|h4|h5|li|br)>/gi, '\\\\n')\\n      .replace(/<[^>]+>/g, ' ')\\n      .replace(/[ \\\\t]{2,}/g, ' ')\\n      .replace(/\\\\n{3,}/g, '\\\\n\\\\n')\\n      .trim()\\n  );\\n}\\n\\nconst title = (raw.match(/<title[^>]*>([\\\\s\\\\S]*?)<\\\\/title>/i)?.[1] || '').replace(/\\\\s+/g, ' ').trim();\\nconst meta = (raw.match(/<meta[^>]+name=[\\\"']description[\\\"'][^>]+content=[\\\"']([\\\\s\\\\S]*?)[\\\"']/i)?.[1] || '').replace(/\\\\s+/g, ' ').trim();\\nconst text = stripHtml(raw).slice(0, 7000);\\nconst response = `URL: ${url}\\\\nTITLE: ${title || 'Untitled'}\\\\n${meta ? `DESCRIPTION: ${meta}\\\\n` : ''}CONTENT:\\\\n${text}`;\\nreturn [{ json: { url, title, metaDescription: meta, text, response } }];\"}, \"id\": \"id-25\", \"name\": \"Extract readable text\", \"type\": \"n8n-nodes-base.code\", \"typeVersion\": 2, \"position\": [1100, 300]}], \"connections\": {\"Execute workflow\": {\"main\": [[{\"node\": \"Set URL\", \"type\": \"main\", \"index\": 0}]]}, \"Set URL\": {\"main\": [[{\"node\": \"Normalize URL\", \"type\": \"main\", \"index\": 0}]]}, \"Normalize URL\": {\"main\": [[{\"node\": \"Fetch page\", \"type\": \"main\", \"index\": 0}]]}, \"Fetch page\": {\"main\": [[{\"node\": \"Extract readable text\", \"type\": \"main\", \"index\": 0}]]}}, \"pinData\": {}}"
+      }
+    },
+    {
+      "id": "node-30",
+      "name": "Prepare Agent Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4528,
+        1248
+      ],
+      "parameters": {
+        "jsCode": "const raw = (($('Cordexa AI Agent').first().json.output ?? '') + '').trim();\nconst source = $('Detect Intent + Parse Booking').first().json;\n\nconst cleaned = raw\n  .replace(/\\*\\*/g, '')\n  .replace(/\\*/g, '')\n  .replace(/#{1,6}\\s/g, '')\n  .replace(/^[\\s]*[-•]\\s/gm, '')\n  .replace(/\\[([^\\]]+)\\]\\([^)]+\\)/g, '$1')  // strip markdown links, keep text\n  .replace(/`([^`]+)`/g, '$1')              // strip inline code ticks\n  .replace(/\\n{3,}/g, '\\n\\n')\n  .trim();\n\nconst fallback = `Not sure I caught that — want to try again, or would you like me to connect you with someone from the team? 😊`;\nreturn [{ json: { answer: cleaned || fallback, waId: source.waId } }];"
+      }
+    },
+    {
+      "id": "node-31",
+      "name": "Send WhatsApp Reply",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        5248,
+        1024
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "YOUR_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $json.waId }}",
+        "textBody": "={{ $json.answer }}",
+        "additionalFields": {}
+      }
+    },
+    {
+      "id": "node-32",
+      "name": "Pre-fetch Homepage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3584,
+        1152
+      ],
+      "parameters": {
+        "url": "={{ $json.business.websiteUrl }}",
+        "options": {
+          "response": {
+            "response": {}
+          },
+          "timeout": 6000
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-33",
+      "name": "Extract Web Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        1152
+      ],
+      "parameters": {
+        "jsCode": "const input = $('Detect Intent + Parse Booking').first().json;\nconst raw = (($input.first().json.data ?? $input.first().json.body ?? '') + '');\n\nlet websiteContext = '';\n\nif (raw && raw.length > 200) {\n  const title = (raw.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1] || '';\n  const cleanTitle = title.replace(/\\s+/g, ' ').trim();\n  const meta = (raw.match(/<meta[^>]+name=[\"']description[\"'][^>]+content=[\"']([^\"']*)[\"']/i) || [])[1] || '';\n  const cleanMeta = meta.replace(/\\s+/g, ' ').trim();\n  const stripped = raw\n    .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')\n    .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n    .replace(/<svg[\\s\\S]*?<\\/svg>/gi, ' ')\n    .replace(/<noscript[\\s\\S]*?<\\/noscript>/gi, ' ')\n    .replace(/<[^>]+>/g, ' ')\n    .replace(/&nbsp;/g, ' ')\n    .replace(/&amp;/g, '&')\n    .replace(/&quot;/g, '\"')\n    .replace(/&#39;/g, \"'\")\n    .replace(/\\s{2,}/g, ' ')\n    .trim().slice(0, 4000);\n  const parts = [];\n  if (cleanTitle) parts.push('PAGE: ' + cleanTitle);\n  if (cleanMeta)  parts.push('ABOUT: ' + cleanMeta);\n  if (stripped)   parts.push('CONTENT:\\n' + stripped);\n  websiteContext = parts.join('\\n');\n}\n\n// Inject today's date so the agent can handle relative time questions\nconst todayLabel = new Intl.DateTimeFormat('en-US', {\n  timeZone: input.business.timezone || 'America/New_York',\n  weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'\n}).format(new Date());\n\nreturn [{ json: { ...input, websiteContext, todayLabel } }];"
+      }
+    },
+    {
+      "id": "node-34",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        4128,
+        1440
+      ],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "meta/llama-3.3-70b-instruct"
+        },
+        "options": {
+          "temperature": 0.3
+        }
+      }
+    }
+  ],
+  "connections": {
+    "WhatsApp Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config + Parse Incoming",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config + Parse Incoming": {
+      "main": [
+        [
+          {
+            "node": "Text Only?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text Only?": {
+      "main": [
+        [
+          {
+            "node": "Detect Intent + Parse Booking",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Unsupported Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unsupported Reply": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detect Intent + Parse Booking": {
+      "main": [
+        [
+          {
+            "node": "Fast Reply?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fast Reply?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Fast Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Human Handoff Requested?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Fast Reply": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Human Handoff Requested?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Escalation Package",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Booking Specific?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Escalation Package": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Reply",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log to Sheet Configured?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email Alert Configured?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to Sheet Configured?": {
+      "main": [
+        [
+          {
+            "node": "Append Escalation Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Alert Configured?": {
+      "main": [
+        [
+          {
+            "node": "Send Escalation Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking Specific?": {
+      "main": [
+        [
+          {
+            "node": "Get Upcoming Events",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Booking General?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking General?": {
+      "main": [
+        [
+          {
+            "node": "Get Upcoming Events",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pre-fetch Homepage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Upcoming Events": {
+      "main": [
+        [
+          {
+            "node": "Build Availability Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Availability Summary": {
+      "main": [
+        [
+          {
+            "node": "Specific Booking Flow?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Specific Booking Flow?": {
+      "main": [
+        [
+          {
+            "node": "Match Requested Slot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Booking Offer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Booking Offer": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Requested Slot": {
+      "main": [
+        [
+          {
+            "node": "Create Booking Now?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Booking Now?": {
+      "main": [
+        [
+          {
+            "node": "Create Demo Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send WhatsApp Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Demo Event": {
+      "main": [
+        [
+          {
+            "node": "Prepare Booking Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Booking Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Cordexa AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "site_map": {
+      "ai_tool": [
+        [
+          {
+            "node": "Cordexa AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "read_page": {
+      "ai_tool": [
+        [
+          {
+            "node": "Cordexa AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cordexa AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Prepare Agent Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Agent Reply": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pre-fetch Homepage": {
+      "main": [
+        [
+          {
+            "node": "Extract Web Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Web Content": {
+      "main": [
+        [
+          {
+            "node": "Cordexa AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Cordexa AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

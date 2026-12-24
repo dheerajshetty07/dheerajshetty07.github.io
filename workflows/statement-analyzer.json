@@ -1,0 +1,1670 @@
+{
+  "name": "Portfolio Statement Analyzer",
+  "nodes": [
+    {
+      "id": "node-1",
+      "name": "Google Drive Trigger",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        -256,
+        2128
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_DRIVE_FOLDER_ID",
+          "mode": "id"
+        },
+        "event": "fileCreated",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-2",
+      "name": "Only PDFs",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -48,
+        2128
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.mimeType || $json.mime_type || ''}}",
+              "rightValue": "application/pdf",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-3",
+      "name": "Download PDF",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        224,
+        2128
+      ],
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{$json.id}}"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-4",
+      "name": "Upload File to LlamaCloud",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        2128
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.cloud.llamaindex.ai/api/v1/files/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "upload_file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      }
+    },
+    {
+      "id": "node-5",
+      "name": "Start Parse Job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -224,
+        2416
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.cloud.llamaindex.ai/api/v2/parse",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "file_id",
+              "value": "={{$json.id}}"
+            },
+            {
+              "name": "tier",
+              "value": "agentic"
+            },
+            {
+              "name": "version",
+              "value": "latest"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      }
+    },
+    {
+      "id": "node-6",
+      "name": "Capture Parse Job",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        16,
+        2416
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "job_id",
+              "value": "={{$json.id}}",
+              "type": "string",
+              "id": "id-1"
+            },
+            {
+              "name": "job_status",
+              "value": "={{$json.status || 'PENDING'}}",
+              "type": "string",
+              "id": "id-2"
+            },
+            {
+              "name": "poll_attempt",
+              "value": 0,
+              "type": "number",
+              "id": "id-3"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-7",
+      "name": "Wait Before Poll",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        2416
+      ],
+      "parameters": {
+        "amount": 12
+      }
+    },
+    {
+      "id": "node-8",
+      "name": "Increment Poll Attempt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        2416
+      ],
+      "parameters": {
+        "jsCode": "const j = $input.item.json;\nreturn [{ json: { ...j, job_id: j.job_id || $('Start Parse Job').first().json.id || '', poll_attempt: Number(j.poll_attempt || 0) + 1 } }];"
+      }
+    },
+    {
+      "id": "node-9",
+      "name": "Get Parse Result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -224,
+        2672
+      ],
+      "parameters": {
+        "url": "=https://api.cloud.llamaindex.ai/api/v2/parse/{{$('Start Parse Job').first().json.id || $json.job_id}}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "expand",
+              "value": "markdown,text,items,metadata"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      }
+    },
+    {
+      "id": "node-10",
+      "name": "Shape Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        16,
+        2672
+      ],
+      "parameters": {
+        "jsCode": "const j = $input.item.json;\nconst job = j.job || {};\nreturn [{ json: { ...j, job_id: job.id || $('Start Parse Job').first().json.id || $json.job_id || '', poll_attempt: $runIndex + 1, job_status: job.status || j.status || '', error_message: job.error_message || j.error_message || '' } }];"
+      }
+    },
+    {
+      "id": "node-11",
+      "name": "Completed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        224,
+        2672
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.job_status}}",
+              "rightValue": "COMPLETED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-12",
+      "name": "Failed or Cancelled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -624,
+        2944
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.job_status}}",
+              "rightValue": "FAILED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "leftValue": "={{$json.job_status}}",
+              "rightValue": "CANCELLED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-13",
+      "name": "Under Retry Limit?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -672,
+        2432
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{Number($json.poll_attempt)}}",
+              "rightValue": 20,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-14",
+      "name": "Normalize Parse Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        2656
+      ],
+      "parameters": {
+        "jsCode": "const md = $json.markdown;\nconst txt = $json.text;\n\nfunction joinMarkdown(m) {\n  if (!m) return '';\n  if (typeof m === 'string') return m;\n  if (Array.isArray(m)) return m.map(x => typeof x === 'string' ? x : (x.markdown || x.text || '')).join('\\n\\n');\n  if (Array.isArray(m.pages)) return m.pages.map(p => p.markdown || p.text || '').join('\\n\\n');\n  return m.markdown || '';\n}\n\nfunction joinText(t) {\n  if (!t) return '';\n  if (typeof t === 'string') return t;\n  if (Array.isArray(t)) return t.map(x => typeof x === 'string' ? x : (x.text || x.markdown || '')).join('\\n\\n');\n  if (Array.isArray(t.pages)) return t.pages.map(p => p.text || p.markdown || '').join('\\n\\n');\n  return t.text || '';\n}\n\nconst parsedMarkdown = joinMarkdown(md).trim();\nconst parsedText = joinText(txt).trim() || parsedMarkdown;\nif (!parsedText) throw new Error('LlamaParse finished but returned no text or markdown.');\nconst gd = $('Google Drive Trigger').first().json || {};\nconst meta = $json.metadata || {};\nconst pageCount = Array.isArray(meta.pages) ? meta.pages.length : (meta.page_count || meta.pages || ($json.text?.pages?.length ?? $json.markdown?.pages?.length ?? ''));\nreturn [{ json: {\n  job_id: $json.job_id || $json.job?.id || '',\n  job_status: $json.job_status || $json.job?.status || '',\n  file_id: gd.id || '',\n  file_name: gd.name || gd.fileName || 'statement.pdf',\n  drive_web_view_link: gd.webViewLink || gd.webContentLink || '',\n  mime_type: gd.mimeType || gd.mime_type || '',\n  received_at: new Date().toISOString(),\n  parsed_text: parsedText,\n  parsed_markdown: parsedMarkdown.slice(0, 500000),\n  page_count: pageCount\n} }];"
+      }
+    },
+    {
+      "id": "node-15",
+      "name": "Build Extraction Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -272,
+        2976
+      ],
+      "parameters": {
+        "jsCode": "const t = $json.parsed_text;\n// Truncate to ~30k chars (~9k tokens) to stay under Groq's 12k TPM limit\n// Financial data is typically in first few pages, so this captures what matters\nconst truncatedText = t.slice(0, 30000);\nconst prompt = `You are extracting operationally useful financial data from a brokerage account statement or portfolio statement for wealth managers, financial advisors, and investors. Return ONLY valid minified JSON and nothing else.\\n\\nSchema:\\n{\\n  \"account_holder_name\": string,\\n  \"institution_name\": string,\\n  \"account_type\": string,\\n  \"account_number_masked\": string,\\n  \"statement_period\": string,\\n  \"statement_date\": string,\\n  \"opening_balance\": string,\\n  \"closing_balance\": string,\\n  \"cash_balance\": string,\\n  \"total_portfolio_value\": string,\\n  \"net_contributions\": string,\\n  \"net_withdrawals\": string,\\n  \"dividends_interest\": string,\\n  \"fees_charges\": string,\\n  \"realized_gains_losses\": string,\\n  \"unrealized_gains_losses\": string,\\n  \"holdings_summary\": string,\\n  \"top_positions\": [string],\\n  \"allocation_summary\": string,\\n  \"transactions_summary\": string,\\n  \"performance_summary\": string,\\n  \"risk_flags\": [string],\\n  \"next_actions\": [string],\\n  \"summary\": string\\n}\\n\\nRules:\\n- If missing, return empty string or empty array. Do not invent values.\\n- Use exact values from the statement wherever possible.\\n- summary must be 90-140 words in plain English for a financial professional.\\n- risk_flags should only mention true operational risks: missing critical data, unusual fees, concentration risk, ambiguous disclosures, or compliance concerns. Do not flag something just because the statement is silent on it.\\n- next_actions should be practical follow-up actions based on the statement content.\\n- Separate factual statement data from inferred recommendations.\\n\\nStatement text (truncated to first ~30k chars for token efficiency):\\n${truncatedText}`;\nreturn [{ json: { ...$json, extraction_prompt: prompt } }];"
+      }
+    },
+    {
+      "id": "node-16",
+      "name": "Extract Statement Data",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -48,
+        2976
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "llama-3.3-70b-versatile"
+            },
+            {
+              "name": "messages",
+              "value": "={{[   { \"role\": \"system\", \"content\": \"Return only valid minified JSON. No markdown. No extra text.\" },   { \"role\": \"user\", \"content\": $json.extraction_prompt } ]}}"
+            },
+            {
+              "name": "temperature",
+              "value": "={{0.2}}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      }
+    },
+    {
+      "id": "node-17",
+      "name": "Parse Extraction JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        176,
+        2976
+      ],
+      "parameters": {
+        "jsCode": "const src = $input.item.json;\nconst raw = src.choices?.[0]?.message?.content || '{}';\n\nlet parsed;\ntry {\n  parsed = JSON.parse(raw);\n} catch (e) {\n  const cleaned = raw.replace(/```json|```/g, '').trim();\n  parsed = JSON.parse(cleaned);\n}\n\nconst previous = $('Build Extraction Prompt').first().json;\n\nreturn [{\n  json: {\n    file_name: previous.file_name || '',\n    file_id: previous.file_id || '',\n    drive_web_view_link: previous.drive_web_view_link || '',\n    received_at: previous.received_at || '',\n    page_count: previous.page_count || '',\n    parse_job_id: previous.job_id || '',\n    parse_status: previous.job_status || 'COMPLETED',\n    account_holder_name: parsed.account_holder_name || '',\n    institution_name: parsed.institution_name || '',\n    account_type: parsed.account_type || '',\n    account_number_masked: parsed.account_number_masked || '',\n    statement_period: parsed.statement_period || '',\n    statement_date: parsed.statement_date || '',\n    opening_balance: parsed.opening_balance || '',\n    closing_balance: parsed.closing_balance || '',\n    cash_balance: parsed.cash_balance || '',\n    total_portfolio_value: parsed.total_portfolio_value || '',\n    net_contributions: parsed.net_contributions || '',\n    net_withdrawals: parsed.net_withdrawals || '',\n    dividends_interest: parsed.dividends_interest || '',\n    fees_charges: parsed.fees_charges || '',\n    realized_gains_losses: parsed.realized_gains_losses || '',\n    unrealized_gains_losses: parsed.unrealized_gains_losses || '',\n    holdings_summary: parsed.holdings_summary || '',\n    top_positions: Array.isArray(parsed.top_positions) ? parsed.top_positions.join(' | ') : '',\n    allocation_summary: parsed.allocation_summary || '',\n    transactions_summary: parsed.transactions_summary || '',\n    performance_summary: parsed.performance_summary || '',\n    risk_flags: Array.isArray(parsed.risk_flags) ? parsed.risk_flags.join(' | ') : '',\n    next_actions: Array.isArray(parsed.next_actions) ? parsed.next_actions.join(' | ') : '',\n    ai_summary: parsed.summary || '',\n    raw_llamaparse_text: (previous.parsed_text || '').slice(0, 50000)\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-18",
+      "name": "Search Airtable for Existing Record",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        384,
+        2976
+      ],
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_AIRTABLE_BASE_ID",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_AIRTABLE_TABLE_ID",
+          "mode": "id"
+        },
+        "filterByFormula": "={file_id}='{{$json.file_id}}'",
+        "options": {}
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "node-19",
+      "name": "Record Exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        592,
+        2976
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.id || ''}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-20",
+      "name": "Update Airtable Record",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        800,
+        2880
+      ],
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_AIRTABLE_BASE_ID",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_AIRTABLE_TABLE_ID",
+          "mode": "id"
+        },
+        "options": {},
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{$json.id}}",
+            "file_name": "={{$('Parse Extraction JSON').first().json.file_name}}",
+            "file_id": "={{$('Parse Extraction JSON').first().json.file_id}}",
+            "drive_web_view_link": "={{$('Parse Extraction JSON').first().json.drive_web_view_link}}",
+            "received_at": "={{$('Parse Extraction JSON').first().json.received_at}}",
+            "page_count": "={{$('Parse Extraction JSON').first().json.page_count}}",
+            "parse_job_id": "={{$('Parse Extraction JSON').first().json.parse_job_id}}",
+            "parse_status": "={{$('Parse Extraction JSON').first().json.parse_status}}",
+            "account_holder_name": "={{$('Parse Extraction JSON').first().json.account_holder_name}}",
+            "institution_name": "={{$('Parse Extraction JSON').first().json.institution_name}}",
+            "account_type": "={{$('Parse Extraction JSON').first().json.account_type}}",
+            "account_number_masked": "={{$('Parse Extraction JSON').first().json.account_number_masked}}",
+            "statement_period": "={{$('Parse Extraction JSON').first().json.statement_period}}",
+            "statement_date": "={{$('Parse Extraction JSON').first().json.statement_date}}",
+            "opening_balance": "={{$('Parse Extraction JSON').first().json.opening_balance}}",
+            "closing_balance": "={{$('Parse Extraction JSON').first().json.closing_balance}}",
+            "cash_balance": "={{$('Parse Extraction JSON').first().json.cash_balance}}",
+            "total_portfolio_value": "={{$('Parse Extraction JSON').first().json.total_portfolio_value}}",
+            "net_contributions": "={{$('Parse Extraction JSON').first().json.net_contributions}}",
+            "net_withdrawals": "={{$('Parse Extraction JSON').first().json.net_withdrawals}}",
+            "dividends_interest": "={{$('Parse Extraction JSON').first().json.dividends_interest}}",
+            "fees_charges": "={{$('Parse Extraction JSON').first().json.fees_charges}}",
+            "realized_gains_losses": "={{$('Parse Extraction JSON').first().json.realized_gains_losses}}",
+            "unrealized_gains_losses": "={{$('Parse Extraction JSON').first().json.unrealized_gains_losses}}",
+            "holdings_summary": "={{$('Parse Extraction JSON').first().json.holdings_summary}}",
+            "top_positions": "={{$('Parse Extraction JSON').first().json.top_positions}}",
+            "allocation_summary": "={{$('Parse Extraction JSON').first().json.allocation_summary}}",
+            "transactions_summary": "={{$('Parse Extraction JSON').first().json.transactions_summary}}",
+            "performance_summary": "={{$('Parse Extraction JSON').first().json.performance_summary}}",
+            "risk_flags": "={{$('Parse Extraction JSON').first().json.risk_flags}}",
+            "next_actions": "={{$('Parse Extraction JSON').first().json.next_actions}}",
+            "ai_summary": "={{$('Parse Extraction JSON').first().json.ai_summary}}",
+            "raw_llamaparse_text": "={{$('Parse Extraction JSON').first().json.raw_llamaparse_text}}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "readOnly": true
+            },
+            {
+              "id": "file_name",
+              "displayName": "file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "file_id",
+              "displayName": "file_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "drive_web_view_link",
+              "displayName": "drive_web_view_link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "page_count",
+              "displayName": "page_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "parse_job_id",
+              "displayName": "parse_job_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "parse_status",
+              "displayName": "parse_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "account_holder_name",
+              "displayName": "account_holder_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "institution_name",
+              "displayName": "institution_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "account_type",
+              "displayName": "account_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "account_number_masked",
+              "displayName": "account_number_masked",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "statement_period",
+              "displayName": "statement_period",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "statement_date",
+              "displayName": "statement_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "opening_balance",
+              "displayName": "opening_balance",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "closing_balance",
+              "displayName": "closing_balance",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cash_balance",
+              "displayName": "cash_balance",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total_portfolio_value",
+              "displayName": "total_portfolio_value",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "net_contributions",
+              "displayName": "net_contributions",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "net_withdrawals",
+              "displayName": "net_withdrawals",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "dividends_interest",
+              "displayName": "dividends_interest",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fees_charges",
+              "displayName": "fees_charges",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "realized_gains_losses",
+              "displayName": "realized_gains_losses",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "unrealized_gains_losses",
+              "displayName": "unrealized_gains_losses",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "holdings_summary",
+              "displayName": "holdings_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "top_positions",
+              "displayName": "top_positions",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "allocation_summary",
+              "displayName": "allocation_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "transactions_summary",
+              "displayName": "transactions_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "performance_summary",
+              "displayName": "performance_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "risk_flags",
+              "displayName": "risk_flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "next_actions",
+              "displayName": "next_actions",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_summary",
+              "displayName": "ai_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "raw_llamaparse_text",
+              "displayName": "raw_llamaparse_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node-21",
+      "name": "Create Airtable Record",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        800,
+        3072
+      ],
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_AIRTABLE_BASE_ID",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_AIRTABLE_TABLE_ID",
+          "mode": "id"
+        },
+        "options": {},
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "file_name": "={{$('Parse Extraction JSON').first().json.file_name}}",
+            "file_id": "={{$('Parse Extraction JSON').first().json.file_id}}",
+            "drive_web_view_link": "={{$('Parse Extraction JSON').first().json.drive_web_view_link}}",
+            "received_at": "={{$('Parse Extraction JSON').first().json.received_at}}",
+            "page_count": "={{$('Parse Extraction JSON').first().json.page_count}}",
+            "parse_job_id": "={{$('Parse Extraction JSON').first().json.parse_job_id}}",
+            "parse_status": "={{$('Parse Extraction JSON').first().json.parse_status}}",
+            "account_holder_name": "={{$('Parse Extraction JSON').first().json.account_holder_name}}",
+            "institution_name": "={{$('Parse Extraction JSON').first().json.institution_name}}",
+            "account_type": "={{$('Parse Extraction JSON').first().json.account_type}}",
+            "account_number_masked": "={{$('Parse Extraction JSON').first().json.account_number_masked}}",
+            "statement_period": "={{$('Parse Extraction JSON').first().json.statement_period}}",
+            "statement_date": "={{$('Parse Extraction JSON').first().json.statement_date}}",
+            "opening_balance": "={{$('Parse Extraction JSON').first().json.opening_balance}}",
+            "closing_balance": "={{$('Parse Extraction JSON').first().json.closing_balance}}",
+            "cash_balance": "={{$('Parse Extraction JSON').first().json.cash_balance}}",
+            "total_portfolio_value": "={{$('Parse Extraction JSON').first().json.total_portfolio_value}}",
+            "net_contributions": "={{$('Parse Extraction JSON').first().json.net_contributions}}",
+            "net_withdrawals": "={{$('Parse Extraction JSON').first().json.net_withdrawals}}",
+            "dividends_interest": "={{$('Parse Extraction JSON').first().json.dividends_interest}}",
+            "fees_charges": "={{$('Parse Extraction JSON').first().json.fees_charges}}",
+            "realized_gains_losses": "={{$('Parse Extraction JSON').first().json.realized_gains_losses}}",
+            "unrealized_gains_losses": "={{$('Parse Extraction JSON').first().json.unrealized_gains_losses}}",
+            "holdings_summary": "={{$('Parse Extraction JSON').first().json.holdings_summary}}",
+            "top_positions": "={{$('Parse Extraction JSON').first().json.top_positions}}",
+            "allocation_summary": "={{$('Parse Extraction JSON').first().json.allocation_summary}}",
+            "transactions_summary": "={{$('Parse Extraction JSON').first().json.transactions_summary}}",
+            "performance_summary": "={{$('Parse Extraction JSON').first().json.performance_summary}}",
+            "risk_flags": "={{$('Parse Extraction JSON').first().json.risk_flags}}",
+            "next_actions": "={{$('Parse Extraction JSON').first().json.next_actions}}",
+            "ai_summary": "={{$('Parse Extraction JSON').first().json.ai_summary}}",
+            "raw_llamaparse_text": "={{$('Parse Extraction JSON').first().json.raw_llamaparse_text}}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "file_name",
+              "displayName": "file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "file_id",
+              "displayName": "file_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "drive_web_view_link",
+              "displayName": "drive_web_view_link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "page_count",
+              "displayName": "page_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "parse_job_id",
+              "displayName": "parse_job_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "parse_status",
+              "displayName": "parse_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "account_holder_name",
+              "displayName": "account_holder_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "institution_name",
+              "displayName": "institution_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "account_type",
+              "displayName": "account_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "account_number_masked",
+              "displayName": "account_number_masked",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "statement_period",
+              "displayName": "statement_period",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "statement_date",
+              "displayName": "statement_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "opening_balance",
+              "displayName": "opening_balance",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "closing_balance",
+              "displayName": "closing_balance",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cash_balance",
+              "displayName": "cash_balance",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total_portfolio_value",
+              "displayName": "total_portfolio_value",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "net_contributions",
+              "displayName": "net_contributions",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "net_withdrawals",
+              "displayName": "net_withdrawals",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "dividends_interest",
+              "displayName": "dividends_interest",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fees_charges",
+              "displayName": "fees_charges",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "realized_gains_losses",
+              "displayName": "realized_gains_losses",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "unrealized_gains_losses",
+              "displayName": "unrealized_gains_losses",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "holdings_summary",
+              "displayName": "holdings_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "top_positions",
+              "displayName": "top_positions",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "allocation_summary",
+              "displayName": "allocation_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "transactions_summary",
+              "displayName": "transactions_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "performance_summary",
+              "displayName": "performance_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "risk_flags",
+              "displayName": "risk_flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "next_actions",
+              "displayName": "next_actions",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_summary",
+              "displayName": "ai_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "raw_llamaparse_text",
+              "displayName": "raw_llamaparse_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node-22",
+      "name": "Merge Airtable Branch",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        1008,
+        2976
+      ],
+      "parameters": {
+        "mode": "append"
+      }
+    },
+    {
+      "id": "node-23",
+      "name": "Send Gmail Notification",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1216,
+        2976
+      ],
+      "parameters": {
+        "sendTo": "REPLACE_WITH_YOUR_EMAIL@example.com",
+        "subject": "=Portfolio statement processed: {{$('Parse Extraction JSON').first().json.file_name}}",
+        "message": "=<h2 style=\"color:#2c5aa0;\">Portfolio Statement Processed Successfully</h2>\n\n<p><b>File:</b> {{$('Parse Extraction JSON').first().json.file_name}}</p>\n<p><b>Account Holder:</b> {{$('Parse Extraction JSON').first().json.account_holder_name || 'Not found'}}</p>\n<p><b>Institution:</b> {{$('Parse Extraction JSON').first().json.institution_name || 'Not found'}}</p>\n<p><b>Account Type:</b> {{$('Parse Extraction JSON').first().json.account_type || 'N/A'}}</p>\n<p><b>Account Number:</b> {{$('Parse Extraction JSON').first().json.account_number_masked || 'N/A'}}</p>\n<p><b>Statement Period:</b> {{$('Parse Extraction JSON').first().json.statement_period || 'N/A'}}</p>\n\n<hr style=\"border:1px solid #e0e0e0;margin:20px 0;\">\n\n<h3 style=\"color:#2c5aa0;\">Financial Summary</h3>\n\n<table style=\"width:100%;border-collapse:collapse;\">\n  <tr>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\"><b>Total Portfolio Value:</b></td>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\">{{$('Parse Extraction JSON').first().json.total_portfolio_value || 'N/A'}}</td>\n  </tr>\n  <tr>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\"><b>Opening Balance:</b></td>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\">{{$('Parse Extraction JSON').first().json.opening_balance || 'N/A'}}</td>\n  </tr>\n  <tr>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\"><b>Closing Balance:</b></td>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\">{{$('Parse Extraction JSON').first().json.closing_balance || 'N/A'}}</td>\n  </tr>\n  <tr>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\"><b>Cash Balance:</b></td>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\">{{$('Parse Extraction JSON').first().json.cash_balance || 'N/A'}}</td>\n  </tr>\n  <tr>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\"><b>Dividends/Interest:</b></td>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\">{{$('Parse Extraction JSON').first().json.dividends_interest || 'N/A'}}</td>\n  </tr>\n  <tr>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\"><b>Fees:</b></td>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\">{{$('Parse Extraction JSON').first().json.fees_charges || 'N/A'}}</td>\n  </tr>\n  <tr>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\"><b>Realized Gains/Losses:</b></td>\n    <td style=\"padding:8px;border-bottom:1px solid #e0e0e0;\">{{$('Parse Extraction JSON').first().json.realized_gains_losses || 'N/A'}}</td>\n  </tr>\n  <tr>\n    <td style=\"padding:8px;\"><b>Unrealized Gains/Losses:</b></td>\n    <td style=\"padding:8px;\">{{$('Parse Extraction JSON').first().json.unrealized_gains_losses || 'N/A'}}</td>\n  </tr>\n</table>\n\n<hr style=\"border:1px solid #e0e0e0;margin:20px 0;\">\n\n<h3 style=\"color:#2c5aa0;\">Top Positions</h3>\n<p>{{$('Parse Extraction JSON').first().json.top_positions || 'None listed'}}</p>\n\n<h3 style=\"color:#2c5aa0;\">Allocation Summary</h3>\n<p>{{$('Parse Extraction JSON').first().json.allocation_summary || 'No allocation data'}}</p>\n\n<h3 style=\"color:#2c5aa0;\">Performance Summary</h3>\n<p>{{$('Parse Extraction JSON').first().json.performance_summary || 'No performance data'}}</p>\n\n<hr style=\"border:1px solid #e0e0e0;margin:20px 0;\">\n\n<h3 style=\"color:#d32f2f;\">Risk Flags</h3>\n<p>{{$('Parse Extraction JSON').first().json.risk_flags || 'None identified'}}</p>\n\n<h3 style=\"color:#2c5aa0;\">Next Actions</h3>\n<p>{{$('Parse Extraction JSON').first().json.next_actions || 'None recommended'}}</p>\n\n<hr style=\"border:1px solid #e0e0e0;margin:20px 0;\">\n\n<h3 style=\"color:#2c5aa0;\">AI Summary</h3>\n<p>{{$('Parse Extraction JSON').first().json.ai_summary || 'No summary generated'}}</p>\n\n<hr style=\"border:1px solid #e0e0e0;margin:20px 0;\">\n\n<p>\n<b>View Original Document:</b><br>\n<a href=\"{{$('Parse Extraction JSON').first().json.drive_web_view_link}}\" style=\"color:#2c5aa0;text-decoration:none;\">Open in Google Drive</a>\n</p>\n\n<br>\n\n<p style=\"color:#9e9e9e;font-size:11px;margin-top:30px;\">\nThis email was sent automatically via n8n portfolio statement processing workflow\n</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "node-24",
+      "name": "Send Parse Failure Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        -272,
+        3184
+      ],
+      "parameters": {
+        "sendTo": "REPLACE_WITH_YOUR_EMAIL@example.com",
+        "subject": "=Portfolio statement parse failed: {{$('Google Drive Trigger').first().json.name || 'Unknown file'}}",
+        "message": "=The portfolio statement parsing workflow failed at LlamaParse.\n\nFile: {{$('Google Drive Trigger').first().json.name || 'Unknown'}}\nFile ID: {{$('Google Drive Trigger').first().json.id || 'Unknown'}}\nJob ID: {{$json.job_id || 'Unknown'}}\nStatus: {{$json.job_status || 'Unknown'}}\nError: {{$json.error_message || 'No error message returned'}}",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-25",
+      "name": "Send Timeout Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        -480,
+        2672
+      ],
+      "parameters": {
+        "sendTo": "REPLACE_WITH_YOUR_EMAIL@example.com",
+        "subject": "=Portfolio statement parse timed out: {{$('Google Drive Trigger').first().json.name || 'Unknown file'}}",
+        "message": "=The portfolio statement parsing workflow stopped after reaching the retry limit while polling LlamaParse.\n\nFile: {{$('Google Drive Trigger').first().json.name || 'Unknown'}}\nFile ID: {{$('Google Drive Trigger').first().json.id || 'Unknown'}}\nJob ID: {{$json.job_id || 'Unknown'}}\nLast known status: {{$json.job_status || 'Unknown'}}\nPoll attempts: {{$json.poll_attempt || 'Unknown'}}",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-26",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1200,
+        1856
+      ],
+      "parameters": {
+        "content": "## Portfolio Statement Intelligence Workflow\n\nThis workflow monitors a Google Drive folder for new brokerage or portfolio statement PDFs, parses them with LlamaParse, extracts structured financial data with Groq LLM, stores the result in Airtable, and sends a professionally formatted Gmail notification.\n\n**Main Flow:**\n1. Watch Drive for new statement PDFs\n2. Download and upload file to LlamaCloud\n3. Start and poll parse job with retry logic\n4. Extract financial fields, allocation data, and summary with Groq\n5. Search Airtable for existing record by file_id\n6. Create new record or update existing record\n7. Send HTML Gmail notification\n\n**Use Cases:**\n- Wealth management automation\n- Portfolio tracking for family offices\n- Investment advisor client reporting\n- Financial analyst workflow automation\n\n**Built for:**\nFinancial advisors, wealth managers, RIAs, family offices, and individual investors",
+        "height": 496,
+        "width": 800,
+        "color": 4
+      }
+    },
+    {
+      "id": "node-27",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -368,
+        1856
+      ],
+      "parameters": {
+        "content": "## Step 1 — Config\n\nConfigure the Google Drive Trigger to watch the intake folder where new portfolio or brokerage statement PDFs will be added.\n\n**What to check:**\n- Trigger is set to watch a specific folder\n- Folder ID points to your Drive statement intake folder\n- Only PDF files should be placed here\n- Download PDF node must return binary data named 'data'\n\n**Important:**\nThis trigger processes new files after activation. It does not back-process old files already in the folder.\n\n**Folder Setup Tip:**\nCreate a folder like \"Portfolio Statements - Inbox\" in your Drive and use its ID here.",
+        "height": 496,
+        "width": 1008,
+        "color": 5
+      }
+    },
+    {
+      "id": "node-28",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        672,
+        1856
+      ],
+      "parameters": {
+        "content": "## Step 2 — Credentials\n\nCreate and connect these credentials before testing:\n- **Google Drive** (OAuth2)\n- **Gmail** (OAuth2)\n- **Groq** (API key)\n- **Airtable** (Personal Access Token)\n- **LlamaCloud API key** (Header Auth credential: name `Authorization`, value `Bearer` and your key)\n\n**LlamaCloud Notes:**\n- Upload endpoint: `/api/v1/files/`\n- Field name must be `upload_file`\n- Parse endpoint: `/api/v2/parse`\n- Status endpoint: `/api/v2/parse/{job_id}`\n- Use expand params: `markdown,text,items,metadata`\n\n**Groq Notes:**\n- Use OpenAI-compatible endpoint\n- Model: `llama-3.3-70b-versatile`\n- Parser reads: `choices[0].message.content`\n\n**Airtable Notes:**\n- Create a base with a table for statement records\n- Field names must match the extracted schema\n- Use file_id as the unique dedupe key",
+        "height": 496,
+        "width": 512,
+        "color": 5
+      }
+    },
+    {
+      "id": "node-29",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1200,
+        2384
+      ],
+      "parameters": {
+        "content": "## Step 3 — Parsing and Retry Logic\n\nThis section handles the LlamaParse job lifecycle with robust error handling.\n\n**What happens here:**\n- Capture the parse job ID from the start response\n- Wait 12 seconds before first poll\n- Increment poll attempt counter\n- Check parse status (COMPLETED, FAILED, CANCELLED, PENDING)\n- Loop back to wait if still pending and under retry limit\n- Send timeout email if retry limit (20 attempts) exceeded\n- Send parse failure email if job fails or is cancelled\n- Continue to extraction only when status is COMPLETED\n\n**Recommended Checks:**\n- Keep retry limit reasonable (20 = ~4 minutes)\n- Adjust wait interval based on expected parse time\n- Enable \"Stop on Fail\" for critical nodes\n- Test timeout and failure branches before going live",
+        "height": 480,
+        "width": 1840,
+        "color": 5
+      }
+    },
+    {
+      "id": "node-30",
+      "name": "Sticky Note4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1200,
+        2912
+      ],
+      "parameters": {
+        "content": "## Step 4 — Extraction and CRM Delivery\n\nThis section converts parsed statement text into structured financial intelligence.\n\n**What happens here:**\n- Build extraction prompt with finance-specific schema\n- Send prompt to Groq LLM with strict JSON-only output rule\n- Parse returned JSON into clean normalized fields\n- Search Airtable for existing record by file_id\n- Update existing record OR create new record\n- Merge both branches back together\n- Send professionally formatted HTML Gmail notification\n\n**Important:**\n- Airtable field names must exactly match the schema\n- Search uses file_id as unique identifier to prevent duplicates\n- The prompt instructs LLM to avoid inventing data\n- Risk flags should only capture true operational concerns\n- AI summary is limited to 90-140 words for readability\n\n**Airtable Setup:**\nCreate fields for all extracted data points. Use Long Text type for summaries and raw text.",
+        "height": 384,
+        "width": 2384,
+        "color": 5
+      }
+    },
+    {
+      "id": "node-31",
+      "name": "Sticky Note5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        672,
+        2400
+      ],
+      "parameters": {
+        "content": "## Step 5 — Activate\n\n**Before going live:**\n1. Test with one known portfolio statement PDF\n2. Verify Airtable record is created correctly\n3. Confirm Gmail notification is delivered with proper formatting\n4. Test retry logic by starting a parse job and checking polls\n5. Test timeout branch by setting a low retry limit\n6. Test failure branch if possible\n7. Replace all placeholder credential IDs\n8. Replace email addresses with real recipient addresses\n9. Update Airtable base ID and table ID\n10. Update Drive folder ID\n11. Activate the workflow\n\n**After activation:**\n- New PDFs added to the Drive folder will be processed automatically\n- Existing files already in the folder will not trigger unless re-added\n- Check execution history regularly during first week\n- Monitor for parsing failures or extraction quality issues\n\n**Maintenance:**\n- Review risk flags monthly for pattern recognition\n- Tune extraction prompt if needed\n- Add new fields to Airtable as requirements evolve",
+        "height": 464,
+        "width": 512,
+        "color": 5
+      }
+    }
+  ],
+  "connections": {
+    "Google Drive Trigger": {
+      "main": [
+        [
+          {
+            "node": "Only PDFs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only PDFs": {
+      "main": [
+        [
+          {
+            "node": "Download PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download PDF": {
+      "main": [
+        [
+          {
+            "node": "Upload File to LlamaCloud",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload File to LlamaCloud": {
+      "main": [
+        [
+          {
+            "node": "Start Parse Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Parse Job": {
+      "main": [
+        [
+          {
+            "node": "Capture Parse Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Capture Parse Job": {
+      "main": [
+        [
+          {
+            "node": "Wait Before Poll",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Before Poll": {
+      "main": [
+        [
+          {
+            "node": "Increment Poll Attempt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Increment Poll Attempt": {
+      "main": [
+        [
+          {
+            "node": "Get Parse Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Parse Result": {
+      "main": [
+        [
+          {
+            "node": "Shape Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shape Status": {
+      "main": [
+        [
+          {
+            "node": "Completed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Completed?": {
+      "main": [
+        [
+          {
+            "node": "Normalize Parse Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failed or Cancelled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failed or Cancelled?": {
+      "main": [
+        [
+          {
+            "node": "Send Parse Failure Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Under Retry Limit?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Under Retry Limit?": {
+      "main": [
+        [
+          {
+            "node": "Wait Before Poll",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Timeout Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Parse Output": {
+      "main": [
+        [
+          {
+            "node": "Build Extraction Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Extraction Prompt": {
+      "main": [
+        [
+          {
+            "node": "Extract Statement Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Statement Data": {
+      "main": [
+        [
+          {
+            "node": "Parse Extraction JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Extraction JSON": {
+      "main": [
+        [
+          {
+            "node": "Search Airtable for Existing Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Airtable for Existing Record": {
+      "main": [
+        [
+          {
+            "node": "Record Exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Exists?": {
+      "main": [
+        [
+          {
+            "node": "Update Airtable Record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Airtable Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Airtable Record": {
+      "main": [
+        [
+          {
+            "node": "Merge Airtable Branch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Airtable Record": {
+      "main": [
+        [
+          {
+            "node": "Merge Airtable Branch",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Airtable Branch": {
+      "main": [
+        [
+          {
+            "node": "Send Gmail Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

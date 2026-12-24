@@ -1,0 +1,872 @@
+{
+  "name": "Daily AI News Digest",
+  "nodes": [
+    {
+      "id": "node-1",
+      "name": "Telegram Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        8896,
+        -2672
+      ],
+      "parameters": {
+        "content": "**TELEGRAM ALREADY CONFIGURED**\n\nBot Token and Chat ID stored in Feed Config node.\n\nTo send to a public channel instead: change `telegramChatId` to `@YourChannelUsername`",
+        "height": 164,
+        "width": 340,
+        "color": 5
+      }
+    },
+    {
+      "id": "node-2",
+      "name": "Sheets Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        9280,
+        -2208
+      ],
+      "parameters": {
+        "content": "**WIRE GOOGLE SHEETS BEFORE ACTIVATING**\n\n1. Connect Google Sheets OAuth credential\n2. Replace GOOGLE_SHEET_ID_PLACEHOLDER with your sheet ID\n3. Create sheet tabs: `Digest_Log` and `Error_Log`",
+        "height": 168,
+        "width": 364,
+        "color": "#0A8C08"
+      }
+    },
+    {
+      "id": "node-3",
+      "name": "Feed Config Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        7584,
+        -2832
+      ],
+      "parameters": {
+        "content": "**ADD/REMOVE RSS FEEDS HERE**\n\nChange `freshnessHours` to adjust how old articles can be (default: 24)\nChange `maxStoriesInDigest` to send more or fewer stories",
+        "height": 148,
+        "width": 360,
+        "color": 4
+      }
+    },
+    {
+      "id": "node-4",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        6752,
+        -2560
+      ],
+      "parameters": {
+        "content": "## The AI Brief - Daily Telegram Digest\nFetches 17 RSS feeds → filters last 24hrs → scores articles → picks top 5 → NIM generates digest → sends to Telegram → logs to Sheets\n\nRuns daily at 10am ET",
+        "height": 192,
+        "width": 352,
+        "color": "#133FA4"
+      }
+    },
+    {
+      "id": "node-5",
+      "name": "Digest Complete",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        9424,
+        -2384
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "dc1",
+              "name": "status",
+              "value": "Digest delivered",
+              "type": "string"
+            },
+            {
+              "id": "dc2",
+              "name": "timestamp",
+              "value": "={{ new Date().toISOString() }}",
+              "type": "string"
+            },
+            {
+              "id": "dc3",
+              "name": "storiesSent",
+              "value": 5,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-6",
+      "name": "Log Digest to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        9232,
+        -2384
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Digest_Log",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ new Date().toISOString() }}",
+            "Date": "={{ new Date().toLocaleDateString('en-US') }}",
+            "Stories Count": "={{ $('Build Telegram Payload').item.json.topStories.length }}",
+            "Story 1 Title": "={{ $('Build Telegram Payload').item.json.topStories[0]?.title || '' }}",
+            "Story 2 Title": "={{ $('Build Telegram Payload').item.json.topStories[1]?.title || '' }}",
+            "Story 3 Title": "={{ $('Build Telegram Payload').item.json.topStories[2]?.title || '' }}",
+            "Story 4 Title": "={{ $('Build Telegram Payload').item.json.topStories[3]?.title || '' }}",
+            "Story 5 Title": "={{ $('Build Telegram Payload').item.json.topStories[4]?.title || '' }}",
+            "Total Articles Collected": "={{ $('Build Telegram Payload').item.json.totalCollected }}",
+            "Telegram Status": "={{ $('Send to Telegram').item.json.ok ? 'SENT' : 'FAILED' }}",
+            "Run ID": "={{ $execution.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Stories Count",
+              "displayName": "Stories Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Story 1 Title",
+              "displayName": "Story 1 Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Story 2 Title",
+              "displayName": "Story 2 Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Story 3 Title",
+              "displayName": "Story 3 Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Story 4 Title",
+              "displayName": "Story 4 Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Story 5 Title",
+              "displayName": "Story 5 Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total Articles Collected",
+              "displayName": "Total Articles Collected",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Telegram Status",
+              "displayName": "Telegram Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Run ID",
+              "displayName": "Run ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-7",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        9040,
+        -2384
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $('📋 RSS Feed Config1').first().json.telegramBotToken + '/sendMessage' }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.telegramPayload }}",
+        "options": {}
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-8",
+      "name": "Extract Digest",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        8656,
+        -2384
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ed1",
+              "name": "digestText",
+              "value": "={{ $json.choices && $json.choices[0] ? $json.choices[0].message.content.trim() : 'Digest generation failed' }}",
+              "type": "string"
+            },
+            {
+              "id": "ed2",
+              "name": "topStories",
+              "value": "={{ $('Build NIM Payload').item.json.topStories }}",
+              "type": "array"
+            },
+            {
+              "id": "ed3",
+              "name": "totalCollected",
+              "value": "={{ $('Build NIM Payload').item.json.totalCollected }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-9",
+      "name": "Generate Digest (NIM)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        8432,
+        -2336
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.nimPayload }}",
+        "options": {}
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-10",
+      "name": "No Stories Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        8336,
+        -1888
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $('📋 RSS Feed Config1').first().json.telegramBotToken + '/sendMessage' }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={\n  \"chat_id\": \"{{ $('📋 RSS Feed Config1').first().json.telegramChatId }}\",\n  \"text\": \"No fresh AI stories found in the last 24 hours. Check RSS feeds.\",\n  \"parse_mode\": \"Markdown\"\n}",
+        "options": {}
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-11",
+      "name": "Any Stories Today?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        7744,
+        -2320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.topStories ? $json.topStories.length : 0 }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt",
+                "name": "filter.operator.gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-12",
+      "name": "📋 RSS Feed Config1",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        7184,
+        -2320
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "rssFeeds",
+              "type": "array",
+              "value": [
+                {
+                  "url": "https://venturebeat.com/category/ai/feed/",
+                  "source": "VentureBeat",
+                  "tier": 1
+                },
+                {
+                  "url": "https://techcrunch.com/feed/",
+                  "source": "TechCrunch",
+                  "tier": 1
+                },
+                {
+                  "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+                  "source": "The Verge",
+                  "tier": 1
+                },
+                {
+                  "url": "https://www.wired.com/feed/tag/artificial-intelligence/rss",
+                  "source": "Wired",
+                  "tier": 1
+                },
+                {
+                  "url": "https://feeds.arstechnica.com/arstechnica/index",
+                  "source": "Ars Technica",
+                  "tier": 1
+                },
+                {
+                  "url": "https://hnrss.org/frontpage?points=100",
+                  "source": "Hacker News",
+                  "tier": 1
+                },
+                {
+                  "url": "https://www.technologyreview.com/feed/",
+                  "source": "MIT Tech Review",
+                  "tier": 1
+                },
+                {
+                  "url": "https://tldr.tech/ai/rss",
+                  "source": "TLDR AI",
+                  "tier": 1
+                },
+                {
+                  "url": "https://huggingface.co/blog/feed.xml",
+                  "source": "Hugging Face",
+                  "tier": 2
+                },
+                {
+                  "url": "https://openai.com/news/rss/",
+                  "source": "OpenAI",
+                  "tier": 2
+                },
+                {
+                  "url": "https://deepmind.google/blog/rss.xml",
+                  "source": "DeepMind",
+                  "tier": 2
+                },
+                {
+                  "url": "https://www.anthropic.com/rss.xml",
+                  "source": "Anthropic",
+                  "tier": 2
+                },
+                {
+                  "url": "https://lastweekin.ai/feed",
+                  "source": "Last Week in AI",
+                  "tier": 2
+                },
+                {
+                  "url": "https://www.import-ai.net/feed",
+                  "source": "Import AI",
+                  "tier": 2
+                },
+                {
+                  "url": "https://n8n.io/blog/rss/",
+                  "source": "n8n Blog",
+                  "tier": 3
+                },
+                {
+                  "url": "https://bensbites.beehiiv.com/feed",
+                  "source": "Ben's Bites",
+                  "tier": 3
+                },
+                {
+                  "url": "https://www.producthunt.com/feed?category=ai",
+                  "source": "Product Hunt AI",
+                  "tier": 3
+                }
+              ]
+            },
+            {
+              "id": "a2",
+              "name": "maxPostsPerRun",
+              "value": 999,
+              "type": "number"
+            },
+            {
+              "id": "a3",
+              "name": "telegramBotToken",
+              "value": "YOUR_TELEGRAM_BOT_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "telegramChatId",
+              "value": "@your_channel",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "maxStoriesInDigest",
+              "value": 5,
+              "type": "number"
+            },
+            {
+              "id": "a6",
+              "name": "freshnessHours",
+              "value": 24,
+              "type": "number"
+            },
+            {
+              "id": "a7",
+              "name": "googleSheetId",
+              "value": "GOOGLE_SHEET_ID_PLACEHOLDER",
+              "type": "string"
+            },
+            {
+              "id": "a8",
+              "name": "runId",
+              "value": "={{ $execution.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-13",
+      "name": "⏰ Schedule Trigger1",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        6976,
+        -2320
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node-14",
+      "name": "Generate Feed Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7424,
+        -2320
+      ],
+      "parameters": {
+        "jsCode": "const config = $input.first().json;\nconst feeds = config.rssFeeds;\nreturn feeds.map(feed => ({\n  json: {\n    feedUrl: feed.url,\n    feedSource: feed.source,\n    feedTier: feed.tier\n  }\n}));"
+      }
+    },
+    {
+      "id": "node-15",
+      "name": "Loop Over Feeds",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        7728,
+        -2528
+      ],
+      "parameters": {
+        "options": {}
+      }
+    },
+    {
+      "id": "node-16",
+      "name": "Read RSS Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        8112,
+        -2640
+      ],
+      "parameters": {
+        "url": "={{ $json.feedUrl }}",
+        "options": {}
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "node-17",
+      "name": "Tag Articles",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8464,
+        -2576
+      ],
+      "parameters": {
+        "jsCode": "const items = $input.all();\nreturn items.map(item => {\n  const feedSource = $('Loop Over Feeds').item.json.feedSource || 'Unknown';\n  const feedTier = $('Loop Over Feeds').item.json.feedTier || 3;\n  return {\n    json: {\n      title: item.json.title || '',\n      link: item.json.link || '',\n      pubDate: item.json.pubDate || item.json.isoDate || '',\n      description: (item.json.contentSnippet || item.json.content || item.json.summary || '').slice(0, 400),\n      sourceName: feedSource,\n      tier: feedTier\n    }\n  };\n});"
+      }
+    },
+    {
+      "id": "node-18",
+      "name": "Aggregate and Rank",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8592,
+        -1968
+      ],
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst currentRunId = $('📋 RSS Feed Config1').first().json.runId;\n\nif (staticData.lastRunId !== currentRunId) {\n  staticData.collected = [];\n  staticData.lastRunId = currentRunId;\n  staticData.feedCount = 0;\n}\n\nconst totalFeeds = $('📋 RSS Feed Config1').first().json.rssFeeds.length;\n\nconst newItems = $input.all().map(i => i.json).filter(a => a.title && a.link);\nstaticData.collected.push(...newItems);\nstaticData.feedCount = (staticData.feedCount || 0) + 1;\n\nconst allFeedsProcessed = staticData.feedCount >= totalFeeds;\n\nif (!allFeedsProcessed) {\n  return [{ json: { waiting: true, feedsProcessed: staticData.feedCount, totalFeeds } }];\n}\n\nconst freshnessMs = ($('📋 RSS Feed Config1').first().json.freshnessHours || 720) * 60 * 60 * 1000;\nconst cutoff = Date.now() - freshnessMs;\nconst bannedWords = ['sponsored', 'advertisement', 'partner content', 'paid post'];\n\nconst valid = staticData.collected.filter(a => {\n  if (!a.title || !a.link) return false;\n  const pub = a.pubDate ? new Date(a.pubDate).getTime() : 0;\n  if (pub && pub < cutoff) return false;\n  const titleLower = a.title.toLowerCase();\n  if (bannedWords.some(w => titleLower.includes(w))) return false;\n  return true;\n});\n\nconst seenLinks = new Set();\nconst deduped = valid.filter(a => {\n  if (seenLinks.has(a.link)) return false;\n  seenLinks.add(a.link);\n  return true;\n});\n\nconst scored = deduped.map(a => {\n  let score = 0;\n  if (a.tier === 1) score += 3;\n  else if (a.tier === 2) score += 2;\n  else score += 1;\n  const age = Date.now() - new Date(a.pubDate).getTime();\n  const hours = age / (1000 * 60 * 60);\n  if (hours <= 6) score += 3;\n  else if (hours <= 12) score += 2;\n  else if (hours <= 18) score += 1;\n  const titleLower = (a.title || '').toLowerCase();\n  const keywords = ['launch', 'release', 'raises', 'new', 'first',\n    'open source', 'billion', 'million', 'beats', 'surpasses',\n    'gpt', 'claude', 'gemini', 'llm', 'agent', 'model', 'open', 'free', 'announce'];\n  keywords.forEach(k => { if (titleLower.includes(k)) score += 1; });\n  return { ...a, score };\n});\n\nconst seenTitles = new Set();\nconst top5 = scored\n  .filter(a => {\n    const key = a.title.toLowerCase().slice(0, 40);\n    if (seenTitles.has(key)) return false;\n    seenTitles.add(key);\n    return true;\n  })\n  .sort((a, b) => b.score - a.score)\n  .slice(0, 5);\n\nstaticData.collected = [];\nstaticData.feedCount = 0;\n\nif (top5.length === 0) {\n  return [{ json: { topStories: [], empty: true, totalCollected: deduped.length } }];\n}\n\nreturn [{ json: { topStories: top5, totalCollected: deduped.length } }];"
+      }
+    },
+    {
+      "id": "node-19",
+      "name": "Is Processing Done?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        8784,
+        -2208
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "done_check",
+              "leftValue": "={{ $json.waiting }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "notEquals",
+                "name": "filter.operator.notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-20",
+      "name": "Build NIM Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8224,
+        -2336
+      ],
+      "parameters": {
+        "jsCode": "const stories = $input.first().json.topStories;\n\nconst userContent = 'Write today\\'s AI Brief digest from these top ' +\n  stories.length + ' stories:\\n\\n' +\n  stories.map((s, i) => {\n    const title = (s.title || '').replace(/[\\r\\n]/g, ' ').trim();\n    const source = (s.sourceName || '').trim();\n    const published = (s.pubDate || '').trim();\n    const summary = (s.description || '').replace(/[\\r\\n]/g, ' ').trim().slice(0, 300);\n    const link = (s.link || '').trim();\n    return (i+1) + '. Title: ' + title +\n      '\\nSource: ' + source +\n      '\\nPublished: ' + published +\n      '\\nSummary: ' + summary +\n      '\\nLink: ' + link;\n  }).join('\\n\\n');\n\nconst systemContent = 'You are the editor of The AI Brief, a daily AI news digest for founders and operators. Write a sharp punchy daily digest. Style: direct, no fluff, one key insight per story. Format EXACTLY like this using Telegram markdown:\\n\\n1. [Story Title]\\n[2-3 sentence summary. What happened, why it matters, one sharp insight.]\\nSource: [Source Name]\\nLink: [Article URL]\\n\\n2. [Story Title]\\n[2-3 sentence summary.]\\nSource: [Source Name]\\nLink: [Article URL]\\n\\n3. [Story Title]\\n[2-3 sentence summary.]\\nSource: [Source Name]\\nLink: [Article URL]\\n\\n4. [Story Title]\\n[2-3 sentence summary.]\\nSource: [Source Name]\\nLink: [Article URL]\\n\\n5. [Story Title]\\n[2-3 sentence summary.]\\nSource: [Source Name]\\nLink: [Article URL]\\n\\nToday\\'s Signal: [One sharp sentence about the overall theme]\\n\\nRules: No em dashes. No words like groundbreaking or revolutionary. Use plain text only, no markdown symbols. Each summary max 50 words. Never use HTML tags.';\n\nconst payload = {\n  model: 'mistralai/mistral-large-3-675b-instruct-2512',\n  max_tokens: 1500,\n  temperature: 0.7,\n  top_p: 0.9,\n  messages: [\n    { role: 'system', content: systemContent },\n    { role: 'user', content: userContent }\n  ]\n};\n\nreturn [{\n  json: {\n    nimPayload: JSON.stringify(payload),\n    topStories: stories,\n    totalCollected: $input.first().json.totalCollected\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-21",
+      "name": "Build Telegram Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8848,
+        -2384
+      ],
+      "parameters": {
+        "jsCode": "const rawDigest = $input.first().json.digestText || 'No digest available';\nconst chatId = $('📋 RSS Feed Config1').first().json.telegramChatId;\n\n// EDIT HEADER AND FOOTER HERE ANYTIME\nconst header = 'THE AI BRIEF — Daily Digest\\n' +\n               'Your signal in the AI noise\\n' +\n               '─────────────────────────\\n\\n';\n\nconst footer = '\\n─────────────────────────\\n' +\n               \"Today's digest curated from 17 AI sources.\\n\" +\n               'Built by Cordexa Technologies\\n' +\n               'https://example.com';\n\nconst digestText = header + rawDigest + footer;\n\nconst payload = {\n  chat_id: chatId,\n  text: digestText,\n  parse_mode: 'Markdown',\n  disable_web_page_preview: true\n};\n\nreturn [{\n  json: {\n    telegramPayload: JSON.stringify(payload),\n    digestText: digestText,\n    topStories: $input.first().json.topStories,\n    totalCollected: $input.first().json.totalCollected\n  }\n}];"
+      }
+    }
+  ],
+  "connections": {
+    "Log Digest to Sheets": {
+      "main": [
+        [
+          {
+            "node": "Digest Complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Telegram": {
+      "main": [
+        [
+          {
+            "node": "Log Digest to Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Digest": {
+      "main": [
+        [
+          {
+            "node": "Build Telegram Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Digest (NIM)": {
+      "main": [
+        [
+          {
+            "node": "Extract Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Stories Today?": {
+      "main": [
+        [
+          {
+            "node": "Build NIM Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Stories Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📋 RSS Feed Config1": {
+      "main": [
+        [
+          {
+            "node": "Generate Feed Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⏰ Schedule Trigger1": {
+      "main": [
+        [
+          {
+            "node": "📋 RSS Feed Config1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Feed Items": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Feeds": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Read RSS Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read RSS Feed": {
+      "main": [
+        [
+          {
+            "node": "Tag Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag Articles": {
+      "main": [
+        [
+          {
+            "node": "Aggregate and Rank",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate and Rank": {
+      "main": [
+        [
+          {
+            "node": "Is Processing Done?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Processing Done?": {
+      "main": [
+        [
+          {
+            "node": "Any Stories Today?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Over Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build NIM Payload": {
+      "main": [
+        [
+          {
+            "node": "Generate Digest (NIM)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Telegram Payload": {
+      "main": [
+        [
+          {
+            "node": "Send to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
